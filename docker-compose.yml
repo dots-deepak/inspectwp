@@ -1,0 +1,211 @@
+# InspectWP — Docker Compose (Step 2: backend foundation).
+#
+# docs/10_DEPLOYMENT/DOCKER_COMPOSE.md. The base file is PRODUCTION-SHAPED
+# and local development relaxes specific properties by override (§3.2): a
+# permissive base that production tightens means a forgotten override in
+# production is a security failure, while a forgotten override locally is an
+# inconvenience.
+#
+# NO frontend service yet — the frontend is not scaffolded, and a service
+# pointing at a non-existent Dockerfile would break `docker compose up`.
+
+name: inspectwp
+
+# ─────────────────────────────────────────────────────────────────────
+# Networks — segmentation is a SECURITY CONTROL, not organisation.
+# docs/10_DEPLOYMENT/ARCHITECTURE.md §4.
+# ─────────────────────────────────────────────────────────────────────
+networks:
+  app:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: iwp-app
+
+  data:
+    driver: bridge
+    # `internal: true` removes the default gateway, so containers here have
+    # NO route to anything outside this network. An exfiltration path from a
+    # compromised database — a COPY TO PROGRAM attempt, an extension loading
+    # a remote resource — has nowhere to go, and this holds even if a role
+    # grant were wrong (ARCHITECTURE.md §4.5).
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.name: iwp-data
+
+volumes:
+  pgdata:
+  redisdata:
+
+# ─────────────────────────────────────────────────────────────────────
+# Shared hardening — DOCKER_COMPOSE.md §5.1
+# ─────────────────────────────────────────────────────────────────────
+x-hardened: &hardened
+  security_opt:
+    # Blocks SUID escalation: without it a SUID binary inside the container
+    # can elevate. The images carry none, and this holds if one arrives via a
+    # base image update (§5.2).
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  # ───────────────────────────────────────────────────────────────────
+  # PostgreSQL
+  # ───────────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    networks: [data]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-inspectwp}
+      POSTGRES_USER: ${POSTGRES_USER:-inspectwp}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required — copy .env.example to .env}
+      # Detects silent page-level corruption. CAN ONLY BE SET AT CLUSTER
+      # CREATION — enabling it later requires recreating the cluster. It
+      # guards the failure where corruption propagates into every retained
+      # backup before anyone notices (DOCKER_COMPOSE.md §6.15).
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    security_opt:
+      - no-new-privileges:true
+    # NO published ports. The data network is internal, so nothing outside
+    # reaches Postgres. Publishing 5432 for a database client would expose it
+    # to the host's interfaces and, on a cloud host, potentially the internet
+    # (DOCKER_COMPOSE.md §6.2, §11.3).
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-inspectwp} -d ${POSTGRES_DB:-inspectwp}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      # First-time initialisation runs initdb; without a start period the
+      # container is restarted mid-init and never becomes ready
+      # (DOCKER_COMPOSE.md §8.4).
+      start_period: 30s
+    restart: unless-stopped
+
+  # ───────────────────────────────────────────────────────────────────
+  # Redis — an AUTHENTICATION DEPENDENCY, not a cache.
+  # docs/10_DEPLOYMENT/REDIS.md §1
+  # ───────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    networks: [data]
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      # `everysec` rather than `always`: `always` fsyncs on every write, which
+      # costs throughput on a service handling every rate-limit check. The
+      # residual risk is up to one second of lost writes — REDIS.md §5.3.
+      - --appendfsync
+      - everysec
+      # maxmemory sits BELOW the container limit. If it exceeded it, the
+      # kernel would OOM-kill the container rather than Redis applying its
+      # policy — taking down the token denylist entirely instead of evicting
+      # a cache key (REDIS.md §7.2).
+      - --maxmemory
+      - 1500mb
+      # volatile-lru evicts only keys WITH a TTL. Keys without one are never
+      # evicted; Redis returns an OOM error on write instead. A loud failure
+      # beats a silent one, because the silent one is a revoked session
+      # staying alive (REDIS.md §6.2, §6.6).
+      - --maxmemory-policy
+      - volatile-lru
+    volumes:
+      - redisdata:/data
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "redis-cli", "--no-auth-warning", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ───────────────────────────────────────────────────────────────────
+  # Migrations — a ONE-SHOT service that must exit 0 before the API starts.
+  # docs/10_DEPLOYMENT/DOCKER_COMPOSE.md §6.7
+  # ───────────────────────────────────────────────────────────────────
+  migrate:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    networks: [data]
+    env_file: [.env]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["alembic"]
+    command: ["upgrade", "head"]
+    # `no`, not `unless-stopped`. A failed migration must STOP the deployment:
+    # starting the application against a partially-migrated schema produces
+    # errors that look like application defects (DOCKER_COMPOSE.md §8.3).
+    #
+    # NOTE: with no migrations present this is a no-op that exits 0. It is
+    # wired now so the ordering is correct the moment the first model lands.
+    restart: "no"
+
+  # ───────────────────────────────────────────────────────────────────
+  # API
+  # ───────────────────────────────────────────────────────────────────
+  api:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    networks: [app, data]
+    env_file: [.env]
+    ports:
+      # Published in Step 2 only because there is no Nginx yet. Once the
+      # reverse proxy lands, Nginx becomes the ONLY service with published
+      # ports (DOCKER_COMPOSE.md §6.2).
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        # Health conditions, never sleeps. A started Postgres is not a ready
+        # Postgres, and a sleep long enough to be safe is long enough to be
+        # wasteful (DOCKER_COMPOSE.md §8.2).
+        condition: service_completed_successfully
+    # Exceeds gunicorn's --graceful-timeout of 30s. If it were shorter,
+    # SIGKILL would arrive mid-drain and in-flight requests would be dropped
+    # rather than completed (DOCKER_COMPOSE.md §6.6).
+    stop_grace_period: 40s
+    restart: unless-stopped
+
+  # ───────────────────────────────────────────────────────────────────
+  # Celery worker — configuration only. NO TASKS IN STEP 2.
+  # Started so the wiring is verified end to end; it will idle with an
+  # empty queue set.
+  # ───────────────────────────────────────────────────────────────────
+  worker:
+    <<: *hardened
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    networks: [data]
+    env_file: [.env]
+    depends_on:
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    entrypoint: ["celery"]
+    command:
+      - -A
+      - app.workers.celery_app:celery_app
+      - worker
+      - --loglevel=INFO
+      - --queues=default
+      # One unstarted message per process. Celery's default reserves several,
+      # which for long tasks blocks a free worker and confuses queue-depth
+      # accounting (docs/10_DEPLOYMENT/CELERY.md §6.2).
+      - --prefetch-multiplier=1
+    # A scan may run up to 120s; a draining worker must be allowed to finish.
+    # Killing it re-queues the task, and ADR-010's immutability means a
+    # duplicate finding could not be cleaned up (DOCKER_COMPOSE.md §6.12).
+    stop_grace_period: 180s
+    restart: unless-stopped

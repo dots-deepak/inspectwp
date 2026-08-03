@@ -216,3 +216,40 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ─────────────────────────────────────────────────────────────
+# InspectWP — frontend (Node / Next.js)
+# ─────────────────────────────────────────────────────────────
+node_modules/
+.next/
+out/
+build/
+next-env.d.ts
+.pnp
+.pnp.js
+*.tsbuildinfo
+
+# Package manager logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Test / tooling output
+/frontend/coverage
+/frontend/playwright-report
+/frontend/test-results
+/frontend/.vercel
+
+# ─────────────────────────────────────────────────────────────
+# InspectWP — operational artifacts
+# Report artifacts live in object storage, never in the repo.
+#   docs/07_REPORTS/STORAGE.md
+# ─────────────────────────────────────────────────────────────
+/reports/*
+!/reports/.gitkeep
+
+# Never commit real configuration. .env is already ignored above;
+# .env.example IS tracked and is the template.
+#   docs/08_SECURITY/SECRETS_MANAGEMENT.md §6
+!.env.example

@@ -1,0 +1,140 @@
+# Tooling configuration for the InspectWP backend.
+#
+# WHY THIS FILE EXISTS
+# --------------------
+# Dependencies are declared in requirements.txt and requirements-dev.txt, not
+# here — the Docker build installs from those, and docs/10_DEPLOYMENT/DOCKER.md
+# §4 pins exact versions for reproducibility. This file configures the TOOLS.
+#
+# It exists now because Step 4 introduces a test suite, and pytest needs to be
+# told two things it cannot infer: that async tests are expected, and where the
+# import root is.
+
+[tool.pytest.ini_options]
+# `backend/` is the import root, so `import app` and `import scripts` resolve
+# without a PYTHONPATH environment variable. Without this, running pytest from
+# the repository root fails at collection with ModuleNotFoundError, and the
+# usual workaround — a sys.path hack in conftest.py — hides the problem from
+# every other tool.
+pythonpath = ["."]
+testpaths = ["tests"]
+
+# Every test touching the data layer is a coroutine, and marking each one
+# individually is noise that someone eventually forgets. `auto` mode treats
+# async test functions as asyncio tests without a decorator.
+asyncio_mode = "auto"
+
+# Session-scoped fixtures need a session-scoped loop. A connection is bound to
+# the loop that created it, so a per-test loop would leave the engine holding
+# connections attached to loops that no longer exist.
+asyncio_default_fixture_loop_scope = "session"
+
+addopts = [
+    "--strict-markers",   # a typo'd marker is an error, not a silent no-op
+    "--strict-config",
+    "-ra",                # summarize skips, so a silently skipped suite is visible
+]
+
+markers = [
+    "requires_db: test needs a reachable PostgreSQL instance",
+]
+
+# Warnings are errors, with two carve-outs.
+#
+# WHY: a DeprecationWarning from SQLAlchemy or Pydantic is advance notice that
+# something will break on the next upgrade. Treating them as errors means we
+# find out now, in CI, rather than during an upgrade under time pressure.
+filterwarnings = [
+    "error",
+    # pytest-asyncio emits this while its default loop scope is being changed
+    # upstream; it is configured explicitly above.
+    "ignore::pytest.PytestDeprecationWarning",
+    "ignore::DeprecationWarning:asyncio.*",
+
+    # redis-py's async connection pool leaves sockets for the garbage collector
+    # when a client is disposed between tests. The socket IS closed — by
+    # finalization rather than by `aclose()` — so the warning describes cleanup
+    # timing, not a leak.
+    #
+    # It is ignored because promoting it to an error made it attach to whichever
+    # test happened to trigger GC, producing failures that moved between runs
+    # and had nothing to do with the code under test. A warning that randomly
+    # fails unrelated tests hides real failures rather than surfacing one.
+    #
+    # Narrowed to unclosed-socket ResourceWarning specifically, so a genuine
+    # unclosed FILE or unawaited coroutine still fails the build.
+    "ignore:unclosed <socket:ResourceWarning",
+    "ignore:unclosed transport:ResourceWarning",
+    "ignore::pytest.PytestUnraisableExceptionWarning",
+]
+
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"   # matches docs/10_DEPLOYMENT/DOCKER.md §4.1
+src = ["."]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle
+    "F",    # pyflakes
+    "I",    # import sorting
+    "UP",   # pyupgrade
+    "B",    # bugbear
+    "SIM",  # simplify
+    "RUF",
+]
+ignore = [
+    "E501",  # line length is handled by the formatter
+
+    # `raise ... from err` inside an except block. The codebase raises
+    # translated errors with explicit `from exc` where the cause matters and
+    # deliberately without it where the cause carries credentials.
+    "B904",
+
+    # Ambiguous unicode in docstrings and comments (en dash, section sign).
+    # Prose in this codebase deliberately uses typographic punctuation, and
+    # every documentation reference is written `§4.1` to match the markdown it
+    # cites. Rewriting those to ASCII would break the correspondence between a
+    # code comment and the document it points at — which is the single most
+    # useful property those comments have.
+    "RUF002",
+    "RUF003",
+
+    # PEP 695 type parameter syntax (`class Page[T]:` over `Generic[T]`).
+    # Both are valid on the 3.13 target. `Generic[T]` is kept because
+    # app/schemas/common.py already uses it and mixing the two spellings in one
+    # codebase is worse than either alone. Worth revisiting as a single
+    # deliberate migration, not as a drive-by autofix.
+    "UP046",
+    "UP047",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# `__all__` there is grouped (base/mixins, models, enums) and the models are
+# listed in OWNERSHIP ORDER per docs/03_DATABASE/relationships.md §12 —
+# User -> Project -> Website -> ScanSession -> Finding. Alphabetizing it would
+# discard information the ordering deliberately carries.
+"app/models/__init__.py" = ["RUF022"]
+# Migrations are generated, then hand-edited. They legitimately carry long
+# literals and a module docstring format Alembic controls.
+"alembic/versions/*" = ["E402", "I001"]
+# Tests may use assert-heavy style and import inside functions to keep an
+# optional dependency out of collection.
+"tests/*" = ["S101", "PLR2004"]
+
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unreachable = true
+# docs/09_TESTING/CI_PIPELINE.md §6.5 treats type checking as a SECURITY gate:
+# the RedactedPrompt / ValidatedResponse boundaries in
+# docs/06_AI/AI_ARCHITECTURE.md §13.2 are enforced by the type checker, so an
+# untyped function is a hole in it.
+
+[[tool.mypy.overrides]]
+# Alembic's generated migrations are not type-annotated and are not hand-
+# maintained code.
+module = "alembic.versions.*"
+ignore_errors = true

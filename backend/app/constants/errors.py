@@ -107,6 +107,15 @@ class ErrorCode(StrEnum):
     SCAN_CONCURRENCY_EXCEEDED = "scan_concurrency_exceeded"
     SCAN_QUEUE_UNAVAILABLE = "scan_queue_unavailable"
 
+    # Findings — docs/04_API/findings.md §8.7, §9.7.
+    #
+    # `invalid_finding_transition` and `finding_already_resolved` are separate
+    # because the client's remedy differs: the first is corrected by requesting a
+    # permitted status, the second by accepting that the work is done. §8.7's own
+    # example body distinguishes them.
+    INVALID_FINDING_TRANSITION = "invalid_finding_transition"
+    FINDING_ALREADY_RESOLVED = "finding_already_resolved"
+
     # Filtering — docs/04_API/FILTERING_AND_SORTING.md §6.
     UNSUPPORTED_FILTER = "unsupported_filter"
 

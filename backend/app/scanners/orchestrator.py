@@ -68,6 +68,17 @@ class ModuleResult:
     succeeded: bool
     duration_ms: int
     findings: list[object] = field(default_factory=list)
+    #: EVERY rule result, not only the ones that found something.
+    #:
+    #: Added in Step 20 for the Findings Engine, and the reason is a correctness one
+    #: rather than a convenience. Resolving a finding requires knowing which rules
+    #: ACTUALLY OBSERVED the target: a rule that skipped observed nothing, and reading
+    #: its silence as absence would resolve findings nobody checked.
+    #:
+    #: `findings` cannot answer that — it holds only failures. So the full list
+    #: travels alongside it, still as `list[object]`, so the orchestrator keeps no
+    #: compile-time dependency on the rule engine.
+    results: list[object] = field(default_factory=list)
     evidence: dict[str, object] = field(default_factory=dict)
     error: str | None = None
 
@@ -82,6 +93,8 @@ class ScanResult:
     duration_ms: int
     modules_run: list[ModuleResult] = field(default_factory=list)
     findings: list[object] = field(default_factory=list)
+    #: Every rule result across every module — see `ModuleResult.results`.
+    results: list[object] = field(default_factory=list)
     failure_reason: str | None = None
     failure_detail: str | None = None
 
@@ -316,6 +329,7 @@ class ScanOrchestrator:
         """Run each registered module in order."""
         results: list[ModuleResult] = []
         findings: list[object] = []
+        rule_results: list[object] = []
         total = len(self._modules)
 
         for index, module in enumerate(self._modules):
@@ -338,11 +352,13 @@ class ScanOrchestrator:
 
             results.append(await self._run_one(module))
             findings.extend(results[-1].findings)
+            rule_results.extend(results[-1].results)
 
         await scan_progress.set_stage(self.context.scan_id, stage=None, stages_completed=total)
 
         result = self._terminal("completed", started_at, modules_run=results)
         result.findings = findings
+        result.results = rule_results
         return result
 
     async def _run_one(self, module: ScannerModule) -> ModuleResult:

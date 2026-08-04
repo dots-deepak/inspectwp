@@ -9,6 +9,45 @@ is `docs/` — where this file and a document disagree, the document is right.
 
 ---
 
+## Completion
+
+**17 of 29 steps complete — 59%.** As of Step 20, 4 August 2026.
+
+| Area | Complete | Total | Status |
+|---|:---:|:---:|---|
+| Foundation (1–4) | 4 | 4 | ✅ Config, logging, error envelope, models, migrations, repositories, pagination, seeds |
+| Accounts and assets (5–8) | 4 | 4 | ✅ Auth, projects, websites, ownership verification |
+| Scanning infrastructure (9, 10, 12, 14) | 4 | 4 | ✅ Queue, HTTP client, rule engine, pipeline and collectors |
+| Rule packs (11, 13, 15–19, 19a, 19b) | 4 | 9 | 🚧 Headers, disclosure, server and DNS ship; cookies, SSL, WordPress, hardening and technology detection do not |
+| Security data model (20) | 1 | 1 | ✅ Findings Engine — the step just completed |
+| Product surface (21–25) | 0 | 5 | ⬜ Score, knowledge base API, dashboard, reports, AI |
+| Operations (26, 27) | 0 | 2 | ⬜ Verification re-scan, production deployment |
+
+### Why a step count is the weakest of the three measures here
+
+It is reported because it is the number that is asked for, and it is placed above the two
+that carry more information, because a reader should meet all three together.
+
+A step is not a unit of work. Step 12 built a rule engine; Step 19b is deferred pending
+three other packs. Counting them as equal makes 59% mean less than it appears to.
+
+The two measures that mean something:
+
+| Measure | Where | Now |
+|---|---|---|
+| **Detection coverage** | Scanner Coverage, below | **56 of 82 catalog rules**, every one with a published article |
+| **Whether a finding can reach a user** | The gap that matters most, below | Findings are written and queryable; **no score, no dashboard, no report, no frontend** |
+
+The second is the honest summary of where the product stands. The backend can scan a
+website, produce evidence-backed findings, and serve them over an authenticated API. It
+cannot yet tell the user how bad the result is, show it to them, or put it in a document.
+
+**The frontend is not tracked in this file at all.** `docs/05_FRONTEND/` specifies it and
+no step in the table builds it, so none of the percentages above describe it. Adding
+frontend rows would lower every figure here and should happen when its briefs arrive.
+
+---
+
 ## Progress
 
 | # | Step | Status | Notes |
@@ -34,7 +73,7 @@ is `docs/` — where this file and a document disagree, the document is right.
 | 19 | DNS Security Rule Pack | ✅ | DNS-001 – DNS-012, DNS collector (dnspython), 12 KB articles |
 | 19a | WordPress Rule Pack | ⬜ | WP-001 – WP-010; needs a WordPress collector |
 | 19b | Security Hardening Rule Pack | ⬜ | HARD-*; a summary layer, so it belongs after the packs it summarises |
-| 20 | Findings Engine | ⬜ | **Finding rows are still not written** — the blocker for the whole product surface |
+| 20 | Findings Engine | ✅ | `RuleResult` → `FindingInstance`; fingerprint, dedup, lifecycle, evidence, KB pinning, `/api/v1/findings` |
 | 21 | Security Score Engine | ⬜ | Scoring algorithm, grade, risk level |
 | 22 | Knowledge Base Integration | ⬜ | Article authoring, version pinning — 58 articles already seeded |
 | 23 | Dashboard | ⬜ | Aggregates across projects and websites |
@@ -70,16 +109,18 @@ for each is authoritative when it arrives.
 | **19a WordPress** | A WordPress collector — ~14 endpoints. 19 of the 40-request HTTP budget remain |
 | **19b Hardening** | The packs above, plus a decision on where a scan-wide summary lives — a rule cannot see other rules' verdicts |
 
-### The gap that matters most
+### The gap that matters most — closed in Step 20
 
-**No `finding_instances` row has ever been written.** 56 production rules execute on
-every scan and their results are persisted only as counters and
-`rule_execution_summary` JSONB. `GET /scans/{id}` reports "16 findings, 3 critical";
-`GET /scans/{id}/findings` would return nothing, because Step 19's Findings Engine has
-not run. `security_score`, `grade` and `risk_level` are null on every scan.
+Findings are now written. A scan of `example.com` produces **14 `finding_instances`
+rows**, each with a resolved `security_check_id`, a `knowledge_base_id` pinned to the
+published article version, a typed and redacted evidence payload, and a recomputable
+fingerprint. `GET /api/v1/findings` returns them highest-risk first, and the scan
+session's five severity columns are computed from the rows rather than from the rule
+results, so the two can never disagree.
 
-That is now the single largest gap between what the scanner detects and what the product
-can show.
+**What remains:** `security_score`, `grade` and `risk_level` are still null on every
+scan. Step 21 fills them, and it reads the persisted rows rather than the `RuleResult`
+list — so a score and the findings behind it cannot diverge.
 
 ---
 
@@ -100,20 +141,19 @@ the step that owns it.
 | Scan quota + per-user concurrency gates (4 and 5) | 9 | 21 |
 | Row lock on quota gates (RATE_LIMITING.md §13) | 9 | 21 |
 | Stranded-scan sweeper (row committed, enqueue failed) | 9 | 25 |
-| Scan artifact storage (`scan_artifact_path`) | 9 | 18 |
 | `GET /projects/{id}/statistics` | 6 | 21 |
 | Project summary aggregates (scores, findings, activity) | 6 | 19 |
 | Website overview aggregates beyond the denormalized columns | 7 | 19 |
 | `pytest` testing stack: `testcontainers`, `factory-boy` | 4 | 25 |
-| Finding Builder (`RuleResult` → `FindingInstance`) — needs FK resolution for `security_check_id` and `knowledge_base_id`, and a session the engine must not hold | 12 | 18 |
+| ~~Finding Builder (`RuleResult` → `FindingInstance`)~~ — **closed in Step 20** | 12 | done |
 | Rule catalog endpoint over `RuleRegistry.manifest()` | 12 | 23 |
 | `Numeric` columns are annotated `Mapped[float]` but return `Decimal` at runtime (`security_checks.cvss_base_score`, `finding_instances.cvss_score`) — worked around in the seeder, not fixed at the model | 13 | later |
 | KB articles for the 26 catalog rows still without detectors | 13, 17, 18, 19 | per implementing step |
-| **Finding rows are still not written.** The pipeline produces `RuleResult` objects and persists the COUNTERS and `rule_execution_summary`; `finding_instances` rows need FK resolution for `security_check_id` and `knowledge_base_id` | 12, 17, 18, 19 | 20 |
+| ~~**Finding rows are still not written**~~ — **closed in Step 20**. 14 rows on a real scan of `example.com`, foreign keys resolved, article versions pinned | 12, 17, 18, 19 | done |
 | `security_score`, `grade`, `risk_level` remain null on every scan | 17, 18, 19 | 21 |
 | INF-004 Directory Index Exposure — needs a directory reachable from a sitemap or a link, not a guessed name | 17 | later |
 | FIL-004 Public Log Files — `wp-content/debug.log` needs a WordPress-aware collector | 17 | 19a |
-| Scan artifact storage (`scan_artifact_path`) — `rule_execution_summary` covers the per-rule record for now | 9 | 20 |
+| Scan artifact storage (`scan_artifact_path`) — `rule_execution_summary` covers the per-rule record for now | 9 | 24 |
 | SRV-001 Server Information Disclosure — left DRAFT permanently; INF-001 owns the `Server` header | 18 | never |
 | Nested SPF `include:` chains are not resolved, so DNS-005's lookup count is an upper bound on directly visible mechanisms only. Resolving them costs a query per include | 19 | later |
 | DKIM selectors beyond the eight documented defaults are not discoverable; DNS-004 reports at MEDIUM confidence and says so | 19 | never |
@@ -121,6 +161,14 @@ the step that owns it.
 | Seven HARD-* checks duplicate shipped SRV rules; no rule built, mapping recorded | 19b | never |
 | `robots.txt` is fetched and stored but no rule judges it — FIL-001 `robots.txt Found` and FIL-002 `sitemap.xml Found` remain DRAFT | 18 | later |
 | A directory index found via `robots.txt` is reported by SRV-004, but the sensitive-entry analysis the WP brief asked for is not | 18 | 19a |
+| `GET /findings/{id}/guidance` (`findings.md` §7) — resolves the pinned article and its `is_current_version` flag | 20 | 22 |
+| `POST /findings/{id}/verify` (`findings.md` §10) — a wrapper over `POST /scans` with `scan_type=verification_scan` | 20 | 26 |
+| `expand=knowledge_base`, `security_check`, `scan`, `website` (`findings.md` §3.5) — only `expand=evidence` is implemented | 20 | 22 |
+| False-positive SUPPRESSION (`findings.md` §9.6) — needs storage; the API reports `suppression_status: not_supported` rather than promising it. §9.6 requires the rule to keep EXECUTING, so a half-implementation would create the blind spot it warns about | 20 | later |
+| Per-finding severity override — FORBIDDEN by `findings.md` §3.1 and `finding_instances.md` §6. The override surface is `security_checks.severity`, §19's audited administrator action | 20 | never |
+| Lifecycle audit events go to structlog, not a table (`finding_instances.md` §16). The per-row transition SEQUENCE is therefore not queryable — a row carries its CURRENT status only | 20 | later |
+| Renaming an evidence `subject` changes a fingerprint, so the next scan resolves the old series and starts a new one. An evidence subject is part of a rule's contract; a rename warrants a `rule_version` bump | 20 | never |
+| A stored, indexed `fingerprint` column would let PostgreSQL do series matching. Recomputation is used instead because a stored value can drift from its algorithm — revisit only if one website's history makes the per-rule load expensive | 20 | later |
 
 ---
 
@@ -174,12 +222,24 @@ flagged for a documentation amendment.
 | `MAX_PROBE_REQUESTS_PER_SCAN` was 25, argued for in Step 17; Step 18 needs 6 more and a WordPress pack needs ~14 | Raised to 40 with the arithmetic recorded in `budget.py`. Raised because the argue-for-your-paths mechanism worked, not because a pack overran it — 21 of 40 now spent |
 | `ScanOrchestrator`'s docstring said "THE MODULE REGISTRY IS EMPTY IN STEP 9… Steps 11 to 17 register theirs" — and nothing ever did, so 16 production rules were unreachable and every scan reported zero findings | Step 14 built `app/scanners/modules/` with `EvidenceScanModule`, registered at startup in both the FastAPI lifespan and `worker_process_init` |
 | `scan_sessions.rules_executed` and `rules_failed` held the number of scanner MODULES, so a whole scan reported `rules_executed=1` | Now genuine rule counts, with `rules_total`, `rules_passed`, `rules_skipped`, `findings_count`, the five severity columns and `rule_execution_summary` all populated |
+| Step 21 brief asks for `PATCH /api/v1/findings/{id}`; `findings.md` §4 states there is no `PATCH` on this resource and §14 tests that it returns 405, because "a generic PATCH would permit arbitrary writes to severity, evidence, or rule references" | Both honoured. `POST /findings/{id}/status` is canonical; `PATCH` is a HIDDEN alias accepting only `status` and `note`, with `extra="forbid"` rejecting every other field. Same resolution as Step 8's `/verification/token` and Step 9's `/scans/{id}/retry` |
+| Step 21 brief names eight lifecycle states (New, Open, Verified, Resolved, Reopened, Ignored, Risk Accepted, Archived); `FindingStatus` has seven different ones | All eight mapped onto what exists — `LIFECYCLE_ALIASES` records it. No `ALTER TYPE`: a new member would contradict §8.2's state machine, §5.4.2's `is_open`, and §13, which places risk acceptance in Phase 3. Risk Accepted is `false_positive` + reason `accepted_risk`, which §9.3 already defines |
+| Step 21 brief asks for manual severity overrides; `findings.md` §3.1 marks severity NOT mutable and `finding_instances.md` §6 forbids changing a historical severity | The override surface is the CATALOG ROW — `security_checks.severity`, §19's audited administrator action. `normalise_severity` applies it when a rule reported its own default, and defers to the rule when it made a per-observation judgement. Severity and CVSS always come from the same source |
+| Step 21 brief requires a fingerprint for re-scan, history and trend analysis; `finding_instances.md` §4 lists no such attribute and the brief forbids redesigning the schema | A pure function, RECOMPUTED from the row (`website_id`, `rule_id`, `affected_url`, and `detail_code` + item subjects inside the evidence JSONB). Stronger than storing it: a stored value can drift from its algorithm, and the symptom is every finding resolving and reappearing at once |
+| Step 21 brief's dedup rule says "update existing finding instead of creating duplicates"; `relationships.md` §8 makes findings 1:N from the scan session and `finding_instances.md` §1 makes them immutable | Two scopes. WITHIN one scan, two results sharing a fingerprint produce one row. ACROSS scans, a new row plus a LIFECYCLE change on the earlier one — which is exactly what §9 authorises |
+| Step 21 brief: "if finding disappears → mark Resolved"; `findings.md` §8.2 lists only `verification → resolved` | The SCANNER may resolve from all four open states; a USER still cannot resolve from any. §8.5's guarantee is that a user cannot self-declare a fix, and a scan that no longer observes the issue is the evidence §8.5 demands. §8.2's own `resolved → closed` row already contemplates "a subsequent clean scan" |
+| `findings.md` §8.2 lists `resolved → detected` as how reappearance is recorded | The reappearance is the NEW scan's row plus §12's `finding.reappeared` event. The historical resolved row is NOT edited — it records that the issue was absent at that scan, which was true, and `finding_instances.md` §20 forbids making an immutable record assert otherwise |
+| `findings.md` §5.6's table scopes website- and project-scoped collections to the latest completed scan and says nothing about a bare `GET /findings` | Scoped too. Found by a LIVE run: an unfiltered query returned every finding from every scan, presenting resolved findings from three scans ago as current. §5.6's sentence is the rule, not its table, and §5.2's own example shows both findings sharing one `scan_session_id` |
+| `findings.md` §5.6 says "latest completed scan" without distinguishing scan type | Latest completed FULL scan. Found by a live run: after a verification scan of `HDR-001`, a website with fourteen findings reported ZERO, because the newest completed scan had only ever looked for one rule. A verification scan's result reaches the user through the LIFECYCLE of the findings it confirms, not as a new snapshot |
+| `scan_sessions` severity columns were computed from `RuleResult.severity`; an administrator's catalog edit can change what a finding is STORED with | Computed from the persisted rows (`FindingsReport.severity_counts`). Otherwise `GET /scans/{id}` and `GET /findings?severity=critical` could report different numbers for one scan with no way to tell which was wrong |
+| A rule that fires but has no catalog row or no PUBLISHED article cannot be stored — `findings.md` §7.7 says the equivalent codes "should never occur" | Recorded per candidate in `FindingsReport.unmapped_rule_ids`, logged at ERROR, and the scan's other findings are persisted. Aborting would trade fifty real findings for a seeding defect a log line reports just as well. A DRAFT article is never pinned: the pin is immutable, so a draft pinned today is cited forever |
+| `ModuleResult` carried only `findings` (the failures) | Gained `results` — EVERY rule result. Resolution requires knowing which rules actually OBSERVED the target; a skipped rule observed nothing, and reading its silence as absence would resolve findings nobody checked. Still `list[object]`, so the orchestrator keeps no dependency on the rule engine |
 
 ---
 
 ## Scanner Coverage
 
-Where the 82 catalog rows stand as of Step 19.
+Where the 82 catalog rows stand as of Step 20.
 
 | Category | Implemented | Catalog rows | Notes |
 |---|:---:|:---:|---|
@@ -199,7 +259,9 @@ Where the 82 catalog rows stand as of Step 19.
 constants no setting raises, and they are **separate** — HTTP hits the customer's web
 server, DNS hits a resolver.
 
-**Test suite:** 1236 passing.
+**Test suite:** 1352 passing.
+
+**Findings:** a real scan of `example.com` writes **14 `finding_instances` rows** — every one with resolved foreign keys, a pinned article version, a typed and redacted evidence payload, and a recomputable fingerprint. The scan session's five severity columns are computed from those rows.
 
 ---
 
@@ -218,3 +280,5 @@ server, DNS hits a resolver.
 | 3 August 2026 | Step 18 (Server Configuration Rule Pack) complete — 13 rules, server probe collector, 13 new KB articles, **56 production rules**. Probe budget raised 25 → 40. Verified against four real servers (Apache, nginx, IIS, hardened) |
 | 3 August 2026 | Step 19 (DNS Security Rule Pack) complete — 12 rules, DNS collector on dnspython, 12 new KB articles, **56 production rules**. Query ceiling raised 30 → 35 after a live run. Verified against four real domains |
 | 3 August 2026 | Step 20's hardening pack deferred to 19b — seven checks duplicate shipped rules, five need aggregation §2 forbids, three need unbuilt packs |
+| 4 August 2026 | Completion section added — 17 of 29 steps, with detection coverage and reachability recorded as the two measures that carry more information than a step count |
+| 4 August 2026 | **Step 20 (Findings Engine) complete** — `RuleResult` → `FindingInstance`. Fingerprint, deduplication, evidence typing and redaction, knowledge base version pinning, two-table lifecycle, derived history, and `/api/v1/findings` with filtering, sorting, keyset pagination and search. **No migration.** The first finding rows the product has ever written; verified against two real sites and through the real Celery task body, which found two default-scope bugs the tests did not |

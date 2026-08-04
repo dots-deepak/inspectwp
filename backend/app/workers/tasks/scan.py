@@ -30,20 +30,39 @@ ARCHITECTURE DECISIONS
     and §4.3 makes an unrouted task a configuration error rather than a
     default. The Step 9 brief proposed `scan_queue`; the documented name wins.
 
+THE FINDINGS ENGINE AND THE SCAN RECORD COMMIT TOGETHER.
+    `DATABASE_SCHEMA.md` §19 requires both finding creation and scan completion to be
+    transactional, and they have to be the SAME transaction. A scan recorded with a
+    partial finding list understates the customer's risk while looking entirely
+    successful, and nothing in the record says otherwise.
+
+    So both calls sit inside one `transaction()` block. `transaction()` nests safely
+    and the OUTERMOST block commits, so the service's own inner block joins this one
+    rather than committing early.
+
+    IF PERSISTENCE FAILS, THE SCAN IS STILL RECORDED.
+    The rollback would otherwise leave the scan at `running` forever: the client polls
+    indefinitely and the per-website concurrency gate blocks every future scan of that
+    site. So the failure is caught, the scan reaches its terminal state with its rule
+    counters, and the summary says findings were not written — which is the same
+    reasoning that makes `ScanOrchestrator.run` promise never to raise.
+
 FUTURE INTEGRATION POINTS
-    Steps 11-17 register scanner modules; this task changes not at all. Step 18
-    consumes `ScanResult.findings`, and Step 19 supplies score and grade to
-    `record_result`.
+    Steps 11-19 register scanner modules; this task changes not at all for a new pack.
+    Step 21 supplies score, grade and risk level to `record_result`, computed from the
+    rows the Findings Engine has by then written.
 """
 
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
 from app.core.logging import get_logger
 from app.core.platform import configure_event_loop_policy
+from app.db.utils import transaction
 from app.workers.celery_app import celery_app
 
 logger = get_logger(__name__)
@@ -110,6 +129,18 @@ def execute_scan(self: Any, scan_id: str, request_id: str | None = None) -> dict
 def _severity_counts(findings: list[Any]) -> dict[str, int]:
     """Count findings per severity for the scan session's breakdown columns.
 
+    THE FALLBACK ONLY. Since Step 20 the authoritative counts come from
+    `FindingsReport.severity_counts()`, computed from the rows that were actually
+    written — because an administrator's catalog edit can change a finding's severity
+    relative to what the rule reported (`findings/builder.py`, `normalise_severity`),
+    and a count taken from the results could then disagree with the findings it claims
+    to describe. `GET /scans/{id}` and `GET /findings?severity=critical` returning
+    different numbers for one scan is precisely the quiet inaccuracy that erodes
+    trust in every other number on the page.
+
+    This remains for the path where persistence failed: the counters must still say
+    something true about what the scanner saw.
+
     DUCK-TYPED ON `severity` RATHER THAN IMPORTING `RuleResult`. This task module
     is the boundary between Celery and the scanner, and giving it a typed
     dependency on the rule engine's result class would make the worker's import
@@ -127,6 +158,80 @@ def _severity_counts(findings: list[Any]) -> dict[str, int]:
         if isinstance(key, str) and key in counts:
             counts[key] += 1
     return counts
+
+
+@dataclass(slots=True)
+class _RecordArgs:
+    """The scan-record fields that do not depend on whether findings persisted.
+
+    Grouped so the two `record_result` call sites — the normal path and the
+    persistence-failed path — cannot drift apart. Two call sites with twelve
+    keyword arguments each is how one of them ends up missing `rules_skipped`.
+    """
+
+    status: Any
+    duration_ms: int
+    failure_reason: str | None
+    failure_detail: str | None
+    totals: dict[str, int]
+
+
+async def _record(
+    service: Any,
+    scan_id: UUID,
+    args: _RecordArgs,
+    severity_counts: dict[str, int],
+    summary: dict[str, Any],
+) -> None:
+    """Write the terminal scan record.
+
+    RULE COUNTS, NOT MODULE COUNTS. Before the rule engine was wired these columns
+    held the number of modules that ran, so a whole scan reported
+    `rules_executed=1`.
+
+    `rules_failed` is rules that FOUND something, which is what the column means to a
+    reader. A rule that ERRORED found nothing, and counting it here would let a
+    scanner defect read as a set of security findings.
+    """
+    await service.record_result(
+        scan_id,
+        status=args.status,
+        duration_ms=args.duration_ms,
+        failure_reason=args.failure_reason,
+        failure_detail=args.failure_detail,
+        rules_total=args.totals["rules_total"],
+        rules_executed=args.totals["rules_executed"],
+        rules_passed=args.totals["rules_passed"],
+        rules_failed=args.totals["rules_failed"],
+        rules_skipped=args.totals["rules_skipped"],
+        findings_count=args.totals["findings"],
+        severity_counts=severity_counts,
+        rule_execution_summary=summary,
+    )
+
+
+async def _persist_findings(session: Any, context: Any, result: Any) -> Any:
+    """Convert this scan's rule results into `finding_instances` rows.
+
+    RECONCILIATION IS SKIPPED FOR A SCAN THAT DID NOT COMPLETE. A failed, timed-out
+    or cancelled scan observed only part of the site, and treating its silence as
+    absence would resolve findings nobody checked — the same mistake as reading a DNS
+    `SERVFAIL` as a missing record, one layer up.
+
+    The findings it DID produce are still stored: they were observed, and discarding
+    real evidence because a later module timed out would lose information the customer
+    needs.
+    """
+    from app.scanners.findings.engine import FindingsEngine
+
+    engine = FindingsEngine(session)
+    return await engine.persist(
+        scan_session_id=context.scan_id,
+        website_id=context.website_id,
+        target_url=context.primary_url,
+        results=[item for item in result.results if hasattr(item, "outcome")],
+        reconcile=result.status == "completed",
+    )
 
 
 async def _execute(scan_id: UUID, request_id: str | None) -> dict[str, Any]:
@@ -160,30 +265,42 @@ async def _execute(scan_id: UUID, request_id: str | None) -> dict[str, Any]:
             from app.models.enums import ScanStatus
 
             totals = result.rule_totals
+            summary = result.rule_execution_summary()
+            severity_counts = _severity_counts(result.findings)
+            persisted = 0
 
-            await service.record_result(
-                scan_id,
+            record = _RecordArgs(
                 status=ScanStatus(result.status),
                 duration_ms=result.duration_ms,
                 failure_reason=result.failure_reason,
                 failure_detail=result.failure_detail,
-                # RULE COUNTS, NOT MODULE COUNTS. Before the rule engine was
-                # wired these columns held the number of modules that ran, so a
-                # whole scan reported `rules_executed=1`. They now hold what
-                # their names say — see `ScanService.record_result`.
-                rules_total=totals["rules_total"],
-                rules_executed=totals["rules_executed"],
-                rules_passed=totals["rules_passed"],
-                # `rules_failed` is rules that FOUND something, which is what the
-                # column means to a reader. A rule that ERRORED found nothing, and
-                # counting it here would let a scanner defect read as a set of
-                # security findings.
-                rules_failed=totals["rules_failed"],
-                rules_skipped=totals["rules_skipped"],
-                findings_count=totals["findings"],
-                severity_counts=_severity_counts(result.findings),
-                rule_execution_summary=result.rule_execution_summary(),
+                totals=totals,
             )
+
+            try:
+                # ONE TRANSACTION FOR THE FINDINGS AND THE SCAN RECORD — see the
+                # module docstring. The service's own `transaction()` block nests
+                # inside this one, so this block owns the commit.
+                async with transaction(session):
+                    report = await _persist_findings(session, context, result)
+                    persisted = report.created
+                    summary["findings_engine"] = report.to_summary()
+                    severity_counts = report.severity_counts()
+                    await _record(service, scan_id, record, severity_counts, summary)
+            except Exception as exc:
+                # THE SCAN STILL REACHES A TERMINAL STATE. Leaving it at `running`
+                # blocks the website's concurrency gate indefinitely, which is worse
+                # than a scan whose findings are missing and which says so.
+                logger.error(
+                    "findings.persistence_failed",
+                    scan_id=str(scan_id),
+                    error_class=type(exc).__name__,
+                )
+                summary["findings_engine"] = {
+                    "created": 0,
+                    "persistence_error": type(exc).__name__,
+                }
+                await _record(service, scan_id, record, severity_counts, summary)
 
             return {
                 "scan_id": str(scan_id),
@@ -191,6 +308,7 @@ async def _execute(scan_id: UUID, request_id: str | None) -> dict[str, Any]:
                 "duration_ms": result.duration_ms,
                 "modules_run": len(result.modules_run),
                 "findings": totals["findings"],
+                "findings_persisted": persisted,
             }
     finally:
         # The engine must not outlive the loop that created its connections.

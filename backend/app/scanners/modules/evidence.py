@@ -52,9 +52,10 @@ SECURITY CONSIDERATIONS
     nothing in this path can change server state.
 
 FUTURE INTEGRATION
-    Step 18's Findings Engine reads `ModuleResult.findings` — a list of
-    `RuleResult` — and resolves each to a `FindingInstance`. Step 19's scorer
-    reads the same list. Neither is referenced here.
+    Step 20's Findings Engine reads `ModuleResult.results` — every `RuleResult`, not
+    only the failures — and resolves each to a `FindingInstance`. Step 21's scorer
+    reads the persisted rows instead. Neither is referenced here: this module
+    persists nothing, because the orchestrator holds no session and neither does it.
 """
 
 from __future__ import annotations
@@ -198,6 +199,10 @@ class EvidenceScanModule:
             succeeded=True,
             duration_ms=duration_ms,
             findings=list(report.findings),
+            # EVERY result, including the passes and skips. Step 20's Findings Engine
+            # needs them to know which rules actually observed the target — only those
+            # may resolve an earlier finding. See `ModuleResult.results`.
+            results=list(report.results),
             evidence={
                 "reachable": response is not None,
                 "fetch_error": fetch_error,

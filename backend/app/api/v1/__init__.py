@@ -14,11 +14,13 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     auth,
+    comparison,
     findings,
     health,
     health_database,
     projects,
     scans,
+    scores,
     system,
     verification,
     websites,
@@ -57,6 +59,18 @@ router.include_router(findings.router)
 # Registered AFTER the websites and scans routers so each specific path is matched by
 # its own route; Starlette matches in registration order and none of these overlap.
 router.include_router(findings.nested_router)
+
+# Step 22 — the Security Score Engine's read surface. Three nested routers,
+# registered AFTER the scans, websites and projects routers so each specific
+# `/score` path is matched by its own route.
+router.include_router(scores.scan_router)
+router.include_router(scores.website_router)
+router.include_router(scores.project_router)
+
+# Step 22 — docs/04_API/scans.md §11. Scan comparison. Registered AFTER the scans
+# router so `/scans/{id}/comparison` is matched by its own route; the two aliases the
+# Step 24 brief asks for live alongside it and call the same service.
+router.include_router(comparison.router)
 
 # Documented contract — docs/04_API/API_GUIDELINES.md §2.
 router.include_router(system.router)

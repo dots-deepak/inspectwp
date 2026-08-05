@@ -57,7 +57,7 @@ from __future__ import annotations
 
 import re
 
-from app.models.enums import Severity
+from app.models.enums import Exploitability, Severity
 from app.scanners.collectors.artifacts import FetchedArtifact, redact
 from app.scanners.rule_engine.context import RuleContext
 from app.scanners.rule_engine.registry import register_rule
@@ -97,6 +97,9 @@ class PackageManifestAccessible(FileExposureRule):
     cwe = ("CWE-200",)
     cvss = 3.7
     priority = 30
+    #: Remediation-priority input — docs/06_AI/RISK_PRIORITIZATION.md §6.
+    #: §6.2 — as FIL-007.
+    exploitability = Exploitability.TRIVIAL
 
     paths = PACKAGE_PATHS
 

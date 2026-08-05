@@ -73,7 +73,13 @@ from abc import ABC, abstractmethod
 from time import perf_counter
 from typing import Any, ClassVar
 
-from app.models.enums import Confidence, RuleCategory, RuleStatus, Severity
+from app.models.enums import (
+    Confidence,
+    Exploitability,
+    RuleCategory,
+    RuleStatus,
+    Severity,
+)
 from app.scanners.rule_engine.context import RuleContext
 from app.scanners.rule_engine.exceptions import RuleValidationError
 from app.scanners.rule_engine.result import Evidence, RuleResult
@@ -190,6 +196,40 @@ class BaseRule(ABC):
     #: Default confidence. §16: "High — Missing HTTP Header", because the
     #: absence of a header is directly observed rather than inferred.
     confidence: ClassVar[Confidence] = Confidence.HIGH
+
+    #: How practically exploitable this rule's finding is —
+    #: docs/06_AI/RISK_PRIORITIZATION.md §6, added in Step 21.
+    #:
+    #: A REMEDIATION-PRIORITY INPUT, NOT A SEVERITY INPUT, and the distinction is
+    #: what makes it worth having. Severity says how bad the issue is; this says
+    #: how likely anyone is to act on it today. §6.3 puts `FIL-006` (one GET
+    #: returns credentials) and `HDR-001` (needs an attacker on the network path)
+    #: at the same High severity and different exploitability, which is why a
+    #: priority list orders them differently from a severity sort.
+    #:
+    #: `CONDITIONAL` IS THE DEFAULT because its factor is 1.00 — a rule that has
+    #: not been classified contributes no adjustment rather than a guessed one.
+    #: §6.1 makes this an authoring judgement reviewed under §25's checklist, so
+    #: an unreviewed default must be neutral.
+    exploitability: ClassVar[Exploitability] = Exploitability.CONDITIONAL
+
+    #: Whether this rule's observed values change on every request BY DESIGN.
+    #:
+    #: Added in Step 22 for scan comparison, and found by a live run rather than by
+    #: reasoning. `INF-010` reports Cloudflare's `CF-Ray`, which is a per-request trace
+    #: identifier: two scans of an unchanged site seconds apart reported an "evidence
+    #: changed" signal, and every future comparison of any CDN-fronted site would have
+    #: reported one forever.
+    #:
+    #: The FINGERPRINT is unaffected either way — it excludes observed values, so the
+    #: finding stays correctly paired. This flag governs only whether a DIFFERENCE in
+    #: those values is worth telling a customer about. A trace id that changed is not a
+    #: change to their site, and a signal that fires on every scan is a signal nobody
+    #: reads.
+    #:
+    #: FALSE BY DEFAULT, because most observed values are meaningful: a `Server` version
+    #: bump or a shortened `max-age` is exactly what a comparison should surface.
+    volatile_evidence: ClassVar[bool] = False
 
     # ── Declared preconditions ────────────────────────────────────────
     #

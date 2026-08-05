@@ -52,7 +52,7 @@ PERFORMANCE
 
 from __future__ import annotations
 
-from app.models.enums import Severity
+from app.models.enums import Exploitability, Severity
 from app.scanners.collectors.dns.records import DNSStatus
 from app.scanners.rule_engine.context import RuleContext
 from app.scanners.rule_engine.registry import register_rule
@@ -79,6 +79,9 @@ class DNSSECNotEnabled(DNSRule):
     cwe = ("CWE-350",)
     cvss = 3.7
     priority = 10
+    #: Remediation-priority input — docs/06_AI/RISK_PRIORITIZATION.md §6.
+    #: §6.3 names this rule explicitly: "Requires DNS-level interference."
+    exploitability = Exploitability.THEORETICAL
 
     required_lookups = (("DNSKEY", None),)
 

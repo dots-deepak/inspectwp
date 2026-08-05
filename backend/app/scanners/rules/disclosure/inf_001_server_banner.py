@@ -46,7 +46,7 @@ PERFORMANCE
 
 from __future__ import annotations
 
-from app.models.enums import Severity
+from app.models.enums import Exploitability, Severity
 from app.scanners.rule_engine.context import RuleContext
 from app.scanners.rule_engine.registry import register_rule
 from app.scanners.rule_engine.result import RuleResult
@@ -69,6 +69,10 @@ class ServerBannerDisclosure(DisclosureRule):
     cwe = ("CWE-200",)
     cvss = 3.7
     priority = 10
+    #: Remediation-priority input — docs/06_AI/RISK_PRIORITIZATION.md §6.
+    #: §6.3 names this rule explicitly: "Aids reconnaissance; not directly
+    #: exploitable."
+    exploitability = Exploitability.THEORETICAL
 
     async def detect(self, context: RuleContext) -> RuleResult | None:
         value = context.header(_HEADER)

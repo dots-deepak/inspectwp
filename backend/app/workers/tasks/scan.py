@@ -174,6 +174,17 @@ class _RecordArgs:
     failure_reason: str | None
     failure_detail: str | None
     totals: dict[str, int]
+    #: Step 22's score columns. Empty when scoring did not run, so `record_result`
+    #: writes `None` and the scan reads as "not measured" rather than as zero.
+    #:
+    #: Assigned after construction rather than defaulted, because `slots=True` plus a
+    #: mutable default needs `field(default_factory=...)` and ruff's RUF009 rejects a
+    #: call in a dataclass default. One line in `__post_init__` is the plainer fix.
+    score: dict[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        if self.score is None:
+            self.score = {}
 
 
 async def _record(
@@ -207,6 +218,7 @@ async def _record(
         findings_count=args.totals["findings"],
         severity_counts=severity_counts,
         rule_execution_summary=summary,
+        **args.score,
     )
 
 
@@ -231,6 +243,46 @@ async def _persist_findings(session: Any, context: Any, result: Any) -> Any:
         target_url=context.primary_url,
         results=[item for item in result.results if hasattr(item, "outcome")],
         reconcile=result.status == "completed",
+    )
+
+
+async def _calculate_score(session: Any, context: Any, result: Any, report: Any) -> Any:
+    """Score the scan from the rows the Findings Engine just wrote.
+
+    RETURNS `None` FOR A SCAN THAT DID NOT COMPLETE, so `record_result` writes a null
+    score. A failed, timed-out or cancelled scan observed only part of the site, and a
+    score computed from a partial observation is not a low score — it is a wrong one.
+    `websites.md` §11.4: "A score of `0` means 'scanned and catastrophic'. A score of
+    `null` means 'not yet scanned'."
+
+    `executed_rule_ids` IS THE INPUT THAT KEEPS THE SCORE HONEST. Only categories with
+    a rule that actually evaluated the target are scored, so the four unbuilt packs
+    contribute nothing instead of contributing full marks — see
+    `scoring/categories.py`.
+    """
+    if result.status != "completed":
+        return None
+
+    from app.scanners.scoring.engine import ScoreEngine
+
+    executed: set[str] = set()
+    skipped: set[str] = set()
+    for item in result.results:
+        outcome = getattr(getattr(item, "outcome", None), "value", None)
+        rule_id = getattr(item, "rule_id", None)
+        if not rule_id:  # pragma: no cover - every result carries one
+            continue
+        if outcome in ("passed", "failed"):
+            executed.add(rule_id)
+        elif outcome is not None:
+            skipped.add(rule_id)
+
+    return await ScoreEngine(session).score_scan(
+        scan_session_id=context.scan_id,
+        website_id=context.website_id,
+        findings=list(report.findings),
+        executed_rule_ids=executed,
+        skipped_rule_ids=skipped,
     )
 
 
@@ -278,14 +330,31 @@ async def _execute(scan_id: UUID, request_id: str | None) -> dict[str, Any]:
             )
 
             try:
-                # ONE TRANSACTION FOR THE FINDINGS AND THE SCAN RECORD — see the
-                # module docstring. The service's own `transaction()` block nests
-                # inside this one, so this block owns the commit.
+                # ONE TRANSACTION FOR THE FINDINGS, THE SCORE AND THE SCAN RECORD —
+                # see the module docstring. The service's own `transaction()` block
+                # nests inside this one, so this block owns the commit.
                 async with transaction(session):
                     report = await _persist_findings(session, context, result)
                     persisted = report.created
                     summary["findings_engine"] = report.to_summary()
                     severity_counts = report.severity_counts()
+
+                    # SCORING READS THE PERSISTED ROWS, NOT THE RULE RESULTS. An
+                    # administrator's catalog edit can change what a finding was
+                    # STORED with, so a score taken from the results could disagree
+                    # with the findings a customer is looking at.
+                    score = await _calculate_score(session, context, result, report)
+                    if score is not None:
+                        record.score = score.to_columns()
+                        summary["score"] = score.to_summary()
+
+                    # THE LAST STATEMENT IN THE TRANSACTION, AND IT MUST STAY HERE.
+                    # This call is what makes the scan terminal. An edit to the block
+                    # above once removed it, and every one of 1471 unit tests still
+                    # passed — because none of them drives `_execute`. A live run found
+                    # a scan stuck at `running` with a score that had been computed and
+                    # thrown away. `test_the_task_records_the_scan_and_its_score` now
+                    # exercises this path.
                     await _record(service, scan_id, record, severity_counts, summary)
             except Exception as exc:
                 # THE SCAN STILL REACHES A TERMINAL STATE. Leaving it at `running`

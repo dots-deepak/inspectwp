@@ -150,6 +150,30 @@ class SourceScanInvalidError(AppError):
     message = "The source scan does not belong to this website or did not complete."
 
 
+class ScanNotCompletedError(AppError):
+    """A scan has not completed, so it cannot be compared — §11.5.
+
+    409 rather than 422: the request is well-formed and the caller is permitted; the
+    scan is simply in a state that has nothing to compare. A running scan has produced
+    no findings yet, and a failed one observed only part of the site — comparing either
+    would report absences as fixes.
+
+    Names WHICH scan and what state it is in, because a comparison involves two and a
+    message that says only "a scan is not completed" leaves the client guessing.
+    """
+
+    status_code = 409
+    code = ErrorCode.SCAN_NOT_COMPLETED
+    category = ErrorCategory.BUSINESS
+    message = "Both scans must be completed before they can be compared."
+
+    def __init__(self, scan_id: UUID, status: str, *, role: str = "scan") -> None:
+        super().__init__(
+            self.message,
+            details={"scan_id": str(scan_id), "scan_status": status, "role": role},
+        )
+
+
 class ScanQuotaExceededError(AppError):
     """The monthly scan quota is exhausted — §5.4 gate 4, §5.5.
 

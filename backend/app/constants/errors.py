@@ -103,6 +103,10 @@ class ErrorCode(StrEnum):
     SOURCE_SCAN_REQUIRED = "source_scan_required"
     SOURCE_SCAN_INVALID = "source_scan_invalid"
     NO_FINDINGS_TO_VERIFY = "no_findings_to_verify"
+    #: docs/04_API/scans.md §11.5 and ERROR_HANDLING.md §8: "Operation requires a
+    #: completed scan." Comparison and report generation both need one — a running
+    #: scan has no findings to compare and a failed one observed only part of the site.
+    SCAN_NOT_COMPLETED = "scan_not_completed"
     SCAN_QUOTA_EXCEEDED = "scan_quota_exceeded"
     SCAN_CONCURRENCY_EXCEEDED = "scan_concurrency_exceeded"
     SCAN_QUEUE_UNAVAILABLE = "scan_queue_unavailable"

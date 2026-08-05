@@ -57,7 +57,14 @@ from app.exceptions.scan import (
     WebsiteArchivedForScanError,
     WebsiteNotVerifiedError,
 )
-from app.models.enums import ScanStatus, ScanType, TriggerSource, VerificationStatus, WebsiteStatus
+from app.models.enums import (
+    RiskLevel,
+    ScanStatus,
+    ScanType,
+    TriggerSource,
+    VerificationStatus,
+    WebsiteStatus,
+)
 from app.models.scan_session import ScanSession
 from app.repositories.pagination import Page
 from app.repositories.scan_session import ACTIVE_STATUSES, ScanSessionRepository
@@ -67,6 +74,7 @@ from app.scanners.context import (
     DEFAULT_SCAN_TIMEOUT_SECONDS,
     ScanContext,
 )
+from app.scanners.scoring.weights import CURRENT_SCORE_VERSION
 
 logger = get_logger(__name__)
 
@@ -91,7 +99,10 @@ MAX_SCANS_PER_DOMAIN_PER_HOUR = 10
 SCANNER_VERSION = "0.1.0"
 RULE_SET_VERSION = "0.1.0"
 KNOWLEDGE_BASE_VERSION = "0.1.0"
-SCORE_ALGORITHM_VERSION = "0.1.0"
+#: Step 22's Score Engine version, recorded on every scan at creation so a scan
+#: whose scoring never ran still names the algorithm that would have scored it.
+#: `record_result` overwrites it with the version that actually produced the score.
+SCORE_ALGORITHM_VERSION = CURRENT_SCORE_VERSION
 
 #: §5.2 returns this so the interface can set an expectation "instead of
 #: showing an indefinite spinner".
@@ -367,6 +378,10 @@ class ScanService:
         findings_count: int = 0,
         severity_counts: dict[str, int] | None = None,
         rule_execution_summary: dict[str, Any] | None = None,
+        security_score: int | None = None,
+        grade: str | None = None,
+        risk_level: RiskLevel | None = None,
+        score_algorithm_version: str | None = None,
     ) -> ScanSession | None:
         """Write a terminal outcome — called by the worker.
 
@@ -411,6 +426,21 @@ class ScanService:
             scan.medium_count = counts.get("medium", 0)
             scan.low_count = counts.get("low", 0)
             scan.info_count = counts.get("info", 0)
+            # ── The score — Step 22 ───────────────────────────────────
+            #
+            # `None` IS WRITTEN AS `None`, NEVER COERCED TO ZERO. A failed or
+            # unreachable scan assessed nothing, and `scan_sessions.py` is explicit
+            # that "a score of 0 tells a customer their site scored zero when it was
+            # never measured". So these are assigned unconditionally: a re-recorded
+            # scan that produced no score must not keep a stale one.
+            scan.security_score = security_score
+            scan.grade = grade
+            scan.risk_level = risk_level
+            if score_algorithm_version is not None:
+                # Only overwritten when scoring actually ran. The value stamped at
+                # creation identifies the release that WOULD have scored it, which is
+                # still the honest answer for a scan that never got that far.
+                scan.score_algorithm_version = score_algorithm_version
             if rule_execution_summary is not None:
                 # scan_sessions.md §5: a scan records what produced it, so a
                 # finding from July stays explicable in September. This JSONB is
@@ -428,6 +458,7 @@ class ScanService:
             await self.session.flush()
 
         await self.session.refresh(scan)
+        await self._refresh_website_overview(scan)
 
         # ScanCompleted / ScanFailed — §Events.
         logger.info(
@@ -438,6 +469,54 @@ class ScanService:
             failure_reason=failure_reason,
         )
         return scan
+
+    async def _refresh_website_overview(self, scan: ScanSession) -> None:
+        """Copy a completed scan's score onto the website's denormalized columns.
+
+        WHY THIS IS NOT OPTIONAL. `projects.md` §9.4 states that every project
+        aggregate "derives from the latest completed Scan Session of each website in
+        the project, using the denormalized overview columns", and
+        `FILTERING_AND_SORTING.md` §5.2 makes `latest_security_score` a FILTERABLE
+        field on the websites collection — "show me every website scoring below 60"
+        is an indexed range scan, "not computed at request time".
+
+        Without this the columns stay null forever and both are silently broken: the
+        project score reports no data for websites that have been scanned, and the
+        filter returns nothing.
+
+        ONLY A COMPLETED FULL SCAN UPDATES THEM, and both filters matter:
+
+          * A FAILED scan must not blank a website's last known good score. The
+            score would read null — "never scanned" — for a site scanned yesterday.
+          * A VERIFICATION scan runs one rule, so its score describes one rule. Left
+            unfiltered, verifying one header fix would overwrite the site's whole
+            posture with a one-rule figure.
+
+        BEST EFFORT, DELIBERATELY. A failure here logs and returns: the scan itself
+        is recorded and immutable, and refusing to acknowledge a completed scan
+        because a denormalized copy failed would leave it at `running` and block the
+        website. The columns are a cache of data that still exists on the scan.
+        """
+        if scan.status is not ScanStatus.COMPLETED or scan.scan_type is not ScanType.FULL_SCAN:
+            return
+
+        try:
+            website = await self.websites.get_by_id(scan.website_id)
+            if website is None:  # pragma: no cover - the FK guarantees it exists
+                return
+            async with transaction(self.session):
+                website.latest_scan_id = scan.id
+                website.latest_scan_at = scan.completed_at
+                website.latest_security_score = scan.security_score
+                website.latest_grade = scan.grade
+                await self.session.flush()
+        except Exception as exc:  # pragma: no cover - defence in depth
+            logger.warning(
+                "scan.website_overview_refresh_failed",
+                scan_id=str(scan.id),
+                website_id=str(scan.website_id),
+                error_class=type(exc).__name__,
+            )
 
     # ── Context ───────────────────────────────────────────────────────
 

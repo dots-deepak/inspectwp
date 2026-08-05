@@ -1,0 +1,175 @@
+/**
+ * Design tokens — docs/05_FRONTEND/DESIGN_SYSTEM.md §4.1, verbatim.
+ *
+ * WHY THESE ARE HSL CHANNEL TRIPLETS rather than complete colour values: Tailwind can then
+ * apply opacity to a token, `bg-severity-critical/10`. A `#dc2626` cannot be faded that
+ * way without a second token.
+ *
+ * NO COMPONENT CONTAINS A LITERAL COLOUR. §13: "No literal colours in components — tokens
+ * only; breaks theming otherwise." Every colour in the application resolves through one of
+ * the names below.
+ *
+ * THE PALETTE IS ALMOST ENTIRELY GREY, AND THAT IS THE POINT. §1: "In a security product,
+ * colour is the fastest signal a user can process — faster than reading a label, faster
+ * than parsing a number. If colour is spent on buttons, links, navigation highlights, and
+ * section headers, then a red 'Critical' badge is competing with a blue 'Save' button and a
+ * green success toast for the same channel."
+ *
+ * So: five severity hues, two enumerated exceptions (§4.6), and nothing else.
+ */
+
+:root {
+  /* Surfaces */
+  --background: 0 0% 100%;
+  --foreground: 240 6% 10%;
+  --card: 0 0% 100%;
+  --card-foreground: 240 6% 10%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 240 6% 10%;
+  --muted: 240 5% 96%;
+  --muted-foreground: 240 4% 46%;
+  --subtle: 240 5% 98%;
+
+  /* Lines */
+  --border: 240 6% 90%;
+  --border-strong: 240 6% 82%;
+  --input: 240 6% 90%;
+  --ring: 240 6% 20%;
+
+  /* Interactive — neutral by design.
+   *
+   * §9.1: "The primary button is dark neutral rather than blue. A blue primary button
+   * would be the largest colour on most screens, competing directly with severity
+   * badges." */
+  --primary: 240 6% 10%;
+  --primary-foreground: 0 0% 98%;
+  --secondary: 240 5% 96%;
+  --secondary-foreground: 240 6% 10%;
+  --accent: 240 5% 94%;
+  --accent-foreground: 240 6% 10%;
+
+  /* Severity — the only semantic colour.
+   *
+   * §4.3 explains why `low` breaks the warm ramp with a cool hue and `info` is grey: "A
+   * five-step warm ramp — red, orange, amber, yellow, pale yellow — is indistinguishable at
+   * badge size and collapses entirely for users with red-green colour vision deficiency."
+   */
+  --severity-critical: 0 72% 42%;
+  --severity-critical-bg: 0 78% 96%;
+  --severity-critical-fg: 0 74% 30%;
+
+  --severity-high: 22 85% 42%;
+  --severity-high-bg: 28 92% 95%;
+  --severity-high-fg: 20 82% 30%;
+
+  --severity-medium: 38 88% 40%;
+  --severity-medium-bg: 45 96% 94%;
+  --severity-medium-fg: 32 82% 28%;
+
+  --severity-low: 215 60% 44%;
+  --severity-low-bg: 214 88% 96%;
+  --severity-low-fg: 216 62% 32%;
+
+  --severity-info: 240 4% 46%;
+  --severity-info-bg: 240 5% 96%;
+  --severity-info-fg: 240 6% 30%;
+
+  /* Outcome — narrow, enumerated exceptions (§4.6).
+   *
+   * `--destructive` shares the `critical` hue deliberately: "Both mean the same thing:
+   * consequences." */
+  --resolved: 152 56% 34%;
+  --resolved-bg: 150 62% 95%;
+  --resolved-fg: 154 60% 24%;
+
+  --destructive: 0 72% 42%;
+  --destructive-foreground: 0 0% 98%;
+
+  --radius: 0.5rem;
+}
+
+/**
+ * Dark mode — docs/05_FRONTEND/THEMING.md §4.
+ *
+ * SURFACES INVERT; SEVERITY HUES DO NOT SWAP. A critical finding is the same red in both
+ * themes, because a user who learns that red means critical in light mode must not have to
+ * relearn it. What changes is the BACKGROUND tint behind a badge, which has to darken or
+ * the badge becomes a bright block on a dark surface — the opposite of the restraint the
+ * palette exists to enforce.
+ *
+ * The foreground tones lighten for the same reason in reverse: `--severity-critical-fg` is
+ * a dark red on a pale tint in light mode and a pale red on a dark tint here, so contrast
+ * is preserved in both rather than in one.
+ */
+.dark {
+  --background: 240 8% 6%;
+  --foreground: 240 5% 96%;
+  --card: 240 7% 8%;
+  --card-foreground: 240 5% 96%;
+  --popover: 240 7% 9%;
+  --popover-foreground: 240 5% 96%;
+  --muted: 240 6% 13%;
+  --muted-foreground: 240 4% 62%;
+  --subtle: 240 7% 10%;
+
+  --border: 240 5% 18%;
+  --border-strong: 240 5% 26%;
+  --input: 240 5% 20%;
+  --ring: 240 5% 76%;
+
+  --primary: 240 5% 96%;
+  --primary-foreground: 240 6% 10%;
+  --secondary: 240 6% 15%;
+  --secondary-foreground: 240 5% 96%;
+  --accent: 240 6% 17%;
+  --accent-foreground: 240 5% 96%;
+
+  --severity-critical: 0 78% 58%;
+  --severity-critical-bg: 0 52% 14%;
+  --severity-critical-fg: 0 84% 82%;
+
+  --severity-high: 26 88% 56%;
+  --severity-high-bg: 24 54% 13%;
+  --severity-high-fg: 30 92% 80%;
+
+  --severity-medium: 40 92% 54%;
+  --severity-medium-bg: 38 52% 12%;
+  --severity-medium-fg: 44 94% 78%;
+
+  --severity-low: 214 78% 62%;
+  --severity-low-bg: 216 48% 14%;
+  --severity-low-fg: 213 88% 84%;
+
+  --severity-info: 240 4% 62%;
+  --severity-info-bg: 240 6% 15%;
+  --severity-info-fg: 240 5% 82%;
+
+  --resolved: 152 52% 48%;
+  --resolved-bg: 154 44% 11%;
+  --resolved-fg: 150 62% 78%;
+
+  --destructive: 0 74% 52%;
+  --destructive-foreground: 0 0% 98%;
+}
+
+/**
+ * High contrast — docs/03_DATABASE/profiles.md §4 gives users a `high_contrast` preference,
+ * and ACCESSIBILITY.md requires it be honoured.
+ *
+ * It strengthens BORDERS and text, and does not touch severity hues: raising their
+ * saturation would push them past the point where five levels remain distinguishable, which
+ * is the opposite of what a user asking for more contrast wants.
+ */
+:root[data-contrast='high'] {
+  --border: 240 6% 62%;
+  --border-strong: 240 8% 40%;
+  --muted-foreground: 240 6% 30%;
+  --ring: 240 8% 8%;
+}
+
+.dark[data-contrast='high'] {
+  --border: 240 5% 44%;
+  --border-strong: 240 5% 62%;
+  --muted-foreground: 240 5% 80%;
+  --ring: 0 0% 100%;
+}

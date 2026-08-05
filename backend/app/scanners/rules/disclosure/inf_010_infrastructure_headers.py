@@ -122,6 +122,16 @@ class InfrastructureHeadersExposed(DisclosureRule):
     cwe = ("CWE-200",)
     cvss = _CVSS_DEFAULT
     priority = 80
+    #: This rule's observed values change on every request BY DESIGN — `CF-Ray`,
+    #: `X-Request-Id` and `X-Runtime` are per-request identifiers and timings.
+    #:
+    #: Set after a live run: two comparisons of an unchanged site reported an
+    #: "evidence changed" signal because `cf-ray` differed, and every future comparison
+    #: of any CDN-fronted site would have reported one forever. The finding is still
+    #: paired correctly across scans — the fingerprint excludes observed values — and
+    #: the header is still reported. What is suppressed is a CHANGE notice about a value
+    #: that was never stable.
+    volatile_evidence = True
 
     async def detect(self, context: RuleContext) -> RuleResult | None:
         location = self.location(context)

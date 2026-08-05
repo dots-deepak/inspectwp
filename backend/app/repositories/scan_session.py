@@ -28,7 +28,7 @@ from uuid import UUID
 
 from sqlalchemy import func, select
 
-from app.models.enums import ScanStatus
+from app.models.enums import ScanStatus, ScanType
 from app.models.scan_session import ScanSession
 from app.repositories.base import BaseRepository
 from app.repositories.pagination import Page
@@ -274,6 +274,78 @@ class ScanSessionRepository(BaseRepository[ScanSession]):
         scan.started_at = datetime.now(UTC)
         await self.session.flush()
         return scan
+
+    async def previous_completed(
+        self, *, website_id: UUID, before: datetime | None
+    ) -> ScanSession | None:
+        """The completed scan immediately before `before` for one website.
+
+        §11.2's default comparison baseline: "the previous completed scan of the same
+        website".
+
+        ORDERED BY COMPLETION TIME, NOT SCAN NUMBER. The two almost always agree, but two
+        scans queued together can complete out of order, and "the scan before this one"
+        means the one whose results the customer saw last. `scan_number` breaks the tie so
+        the ordering is total and a comparison is reproducible.
+
+        VERIFICATION SCANS ARE INCLUDED, unlike `score_history`. §11.5 permits comparing
+        one — "only verified rules are compared" — and excluding them would mean a customer
+        who verified a fix and then compared could not see the verification they just ran.
+        The narrowing is done by the diff, which reports rules that did not run rather than
+        counting them as fixed.
+        """
+        statement = (
+            self._base_select()
+            .where(
+                ScanSession.website_id == website_id,
+                ScanSession.status == ScanStatus.COMPLETED,
+            )
+            .order_by(ScanSession.completed_at.desc(), ScanSession.scan_number.desc())
+            .limit(1)
+        )
+        if before is not None:
+            statement = statement.where(ScanSession.completed_at < before)
+        result = await self.session.execute(statement)
+        return result.scalar_one_or_none()
+
+    async def score_history(
+        self, website_id: UUID, *, limit: int = 180
+    ) -> list[ScanSession]:
+        """Completed FULL scans that produced a score, OLDEST FIRST.
+
+        THE INPUT TO EVERY TREND. Three filters, and each one prevents a specific
+        wrong trend line:
+
+          * `status = completed` — a failed scan observed part of the site.
+          * `scan_type = full_scan` — a VERIFICATION scan runs one rule
+            (`RULE_ENGINE.md` §18), so its score describes one rule rather than the
+            site. Plotting it would show a website that verified a single header fix
+            as having collapsed, then "recovered" on the next full scan.
+          * `security_score IS NOT NULL` — a null score means "not measured", and
+            `scan_sessions.py` is explicit that conflating it with zero "tells a
+            customer their site scored zero when it was never measured".
+
+        The filters live HERE rather than in the caller so no future consumer of a
+        trend can forget one. Ordered ascending because history reads forwards, and
+        `ScoreHistory` sorts defensively anyway.
+
+        `limit` bounds a history that grows without end. Applied to the NEWEST rows
+        and then reversed, so a website scanned daily for two years yields its most
+        recent window rather than its first.
+        """
+        statement = (
+            self._base_select()
+            .where(
+                ScanSession.website_id == website_id,
+                ScanSession.status == ScanStatus.COMPLETED,
+                ScanSession.scan_type == ScanType.FULL_SCAN,
+                ScanSession.security_score.isnot(None),
+            )
+            .order_by(ScanSession.completed_at.desc(), ScanSession.scan_number.desc())
+            .limit(limit)
+        )
+        result = await self.session.execute(statement)
+        return list(reversed(result.scalars().all()))
 
     async def mark_completed(self, scan: ScanSession, **results: object) -> ScanSession:
         """Record a terminal result.

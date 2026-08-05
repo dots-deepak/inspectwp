@@ -61,7 +61,7 @@ PERFORMANCE
 
 from __future__ import annotations
 
-from app.models.enums import Severity
+from app.models.enums import Exploitability, Severity
 from app.scanners.collectors.artifacts import FetchedArtifact
 from app.scanners.rule_engine.context import RuleContext
 from app.scanners.rule_engine.registry import register_rule
@@ -89,6 +89,10 @@ class PublicBackupFiles(FileExposureRule):
     cwe = ("CWE-530", "CWE-200")
     cvss = 7.5
     priority = 10
+    #: Remediation-priority input — docs/06_AI/RISK_PRIORITIZATION.md §6.
+    #: §6.2's criterion — "exploitable by requesting a URL in a browser". A
+    #: readable database dump needs one GET, exactly as FIL-005 and FIL-006 do.
+    exploitability = Exploitability.TRIVIAL
 
     paths = BACKUP_PATHS
 

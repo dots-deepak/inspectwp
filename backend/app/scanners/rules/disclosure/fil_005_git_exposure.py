@@ -55,7 +55,7 @@ PERFORMANCE
 
 from __future__ import annotations
 
-from app.models.enums import Severity
+from app.models.enums import Exploitability, Severity
 from app.scanners.rule_engine.context import RuleContext
 from app.scanners.rule_engine.registry import register_rule
 from app.scanners.rule_engine.result import Evidence, RuleResult
@@ -77,6 +77,9 @@ class GitRepositoryExposure(FileExposureRule):
     cwe = ("CWE-527", "CWE-200")
     cvss = 9.1
     priority = 6
+    #: Remediation-priority input — docs/06_AI/RISK_PRIORITIZATION.md §6.
+    #: §6.3 names this rule explicitly, with the same reasoning as FIL-006.
+    exploitability = Exploitability.TRIVIAL
 
     paths = GIT_PATHS
 

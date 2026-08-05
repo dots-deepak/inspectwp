@@ -58,7 +58,7 @@ PERFORMANCE
 
 from __future__ import annotations
 
-from app.models.enums import Severity
+from app.models.enums import Exploitability, Severity
 from app.scanners.rule_engine.context import RuleContext
 from app.scanners.rule_engine.registry import register_rule
 from app.scanners.rule_engine.result import Evidence, RuleResult
@@ -82,6 +82,9 @@ class EnvironmentFileExposure(FileExposureRule):
     #: First in the pack. A customer reading a report needs this at the top, and
     #: §12's ordering is by category, so `priority` is what places it within one.
     priority = 5
+    #: Remediation-priority input — docs/06_AI/RISK_PRIORITIZATION.md §6.
+    #: §6.3 names this rule explicitly: "One GET request returns credentials."
+    exploitability = Exploitability.TRIVIAL
 
     paths = ENV_PATHS
 

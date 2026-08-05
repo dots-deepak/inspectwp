@@ -239,6 +239,41 @@ class RuleCategory(StrEnum):
     SECURITY_BEST_PRACTICES = "security_best_practices"
 
 
+class Exploitability(StrEnum):
+    """How practically exploitable a rule's finding is —
+    docs/06_AI/RISK_PRIORITIZATION.md §6.
+
+    NOT PERSISTED IN PHASE 1, and it is the only member of this module that is
+    not. §6.1 says exploitability is "stored on the Security Check, alongside
+    the severity and confidence strategy", but `security_checks.md` §4 does not
+    list it and no column exists. It lives as a `BaseRule` class attribute
+    instead — the same place every other piece of rule metadata lives — and is
+    read from the registry when the priority ranking is computed.
+
+    That keeps the classification beside the detection logic it describes, which
+    §6.1's own sentence asks for: it is "assigned when a rule is authored, not
+    derived per finding". A column and a seed row can arrive later without
+    changing any rule.
+
+    §6.4 explains why this is not derived from CVSS: InspectWP stores a single
+    base score rather than a parsed vector, so the attack-complexity component
+    is unavailable — and CVSS complexity does not always match practical
+    exploitability. "A trivial file exposure and a conditional missing header
+    can carry similar base scores while differing entirely in whether someone
+    will actually exploit them today."
+    """
+
+    #: §6.2 — "Exploitable by requesting a URL in a browser."
+    TRIVIAL = "trivial"
+    #: "Requires common freely available tooling."
+    LOW_EFFORT = "low_effort"
+    #: "Requires a specific circumstance — a user on a hostile network, a
+    #: targeted victim." THE DEFAULT, because it asserts least.
+    CONDITIONAL = "conditional"
+    #: "Requires conditions unlikely to occur in practice."
+    THEORETICAL = "theoretical"
+
+
 class RuleStatus(StrEnum):
     """security_checks.md §7. Only PRODUCTION rules execute during normal scans.
 

@@ -16,6 +16,11 @@ eggs/
 .eggs/
 lib/
 lib64/
+# `lib/` above comes from the Python template, where it means a build artifact directory.
+# It also matches `frontend/src/lib/` — source code that every component imports (`cn`, the
+# severity maps, the font definitions). Without this negation those three files are silently
+# excluded from every commit, and the frontend fails to build for the next person who clones it.
+!frontend/src/lib/
 parts/
 sdist/
 var/

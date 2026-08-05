@@ -62,7 +62,7 @@ PERFORMANCE
 
 from __future__ import annotations
 
-from app.models.enums import Severity
+from app.models.enums import Exploitability, Severity
 from app.scanners.rule_engine.context import RuleContext
 from app.scanners.rule_engine.registry import register_rule
 from app.scanners.rule_engine.result import Evidence, RuleResult
@@ -89,6 +89,11 @@ class ComposerFilesAccessible(FileExposureRule):
     cwe = ("CWE-200",)
     cvss = 5.3
     priority = 20
+    #: Remediation-priority input — docs/06_AI/RISK_PRIORITIZATION.md §6.
+    #: §6.2 — one GET returns the dependency manifest. The CONTENT is less
+    #: dangerous than a credential file, which is what SEVERITY records; how easily
+    #: it is obtained is identical, which is what this records.
+    exploitability = Exploitability.TRIVIAL
 
     paths = COMPOSER_PATHS
 

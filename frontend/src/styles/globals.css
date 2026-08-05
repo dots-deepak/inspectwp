@@ -1,0 +1,91 @@
+@import './tokens.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    /**
+     * Font scaling — docs/03_DATABASE/profiles.md §4 gives users a `font_scale`
+     * preference, and DESIGN_SYSTEM.md §5.3 makes it scale the ROOT size so the whole
+     * type system moves with it.
+     *
+     * Scaling the root rather than overriding sizes per component is what keeps the
+     * 14px/16px relationship intact: a user at 125% gets 17.5px interface text and 20px
+     * prose, preserving the density decision rather than flattening it.
+     */
+    font-size: calc(1rem * var(--font-scale, 1));
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    /* 14px interface default — DESIGN_SYSTEM.md §5.3. InspectWP is data-dense, and at
+     * 16px a findings row needs horizontal compression or wrapping. */
+    @apply text-sm;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  /**
+   * Focus is visible, and neutral.
+   *
+   * §4.6: "Focus rings are neutral." A coloured focus ring would be the largest colour on
+   * a form, competing with severity for the same channel. `:focus-visible` rather than
+   * `:focus` so a mouse click does not leave a ring behind — but keyboard navigation
+   * always does, which ACCESSIBILITY.md requires.
+   */
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+
+  /* Tabular numerals wherever numbers are compared — §5.5. Proportional digits make a
+   * column of scores ragged, which defeats the purpose of putting them in a column. */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer utilities {
+  /**
+   * Reduced motion, honoured from the SYSTEM preference.
+   *
+   * DESIGN_SYSTEM.md §11.2 honours it twice — here, and from the profile preference via
+   * `data-reduced-motion`. A user on a shared machine who cannot change a system setting
+   * can still set it in InspectWP, and it follows them across devices because it is stored
+   * server-side.
+   */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+
+    /* THE ONE EXCEPTION — §11.2: "The scan progress spinner retains motion under
+     * reduced-motion because it communicates that work is ongoing, and a frozen spinner
+     * reads as a hung application." Its progress bar is determinate, so the information is
+     * available without relying on the animation. */
+    .motion-always {
+      animation-duration: 1s !important;
+      animation-iteration-count: infinite !important;
+    }
+  }
+
+  [data-reduced-motion='true'] *:not(.motion-always) {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  /* Prose measure — DESIGN_SYSTEM.md §6.3: 72ch for articles and remediation guidance. */
+  .measure {
+    max-width: 72ch;
+  }
+}

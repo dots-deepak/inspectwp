@@ -354,6 +354,34 @@ class FindingRepository(BaseRepository[FindingInstance]):
         result = await self.session.execute(statement)
         return list(result.scalars().all())
 
+    async def list_for_scan_all(self, scan_session_id: UUID) -> list[FindingInstance]:
+        """EVERY finding a scan produced, unpaginated, in the default risk order.
+
+        NOT PAGINATED, DELIBERATELY, and it is the one collection query here that is not.
+        A comparison must consider every finding on both sides: a page would silently
+        classify the findings beyond it as absent, which reports them as FIXED. That is the
+        one error direction this product must never make.
+
+        Bounded in practice by the rule count — a scan produces at most one finding per
+        rule per location, and the probe budgets bound the locations. It is also read by a
+        worker or a cached endpoint rather than an interactive list.
+
+        Ordered by severity then detection time, matching `default_sort`, so a comparison
+        reads highest-risk first without re-sorting and a regenerated report matches
+        (`reports.md` §10.4).
+        """
+        statement = (
+            self._base_select()
+            .where(FindingInstance.scan_session_id == scan_session_id)
+            .order_by(
+                FindingInstance.severity.asc(),
+                FindingInstance.detected_at.desc(),
+                FindingInstance.id.desc(),
+            )
+        )
+        result = await self.session.execute(statement)
+        return list(result.scalars().all())
+
     async def prior_for_rules(
         self,
         website_id: UUID,

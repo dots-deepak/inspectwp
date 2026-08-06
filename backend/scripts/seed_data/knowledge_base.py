@@ -3873,7 +3873,871 @@ KNOWLEDGE_BASE_ARTICLES: list[dict[str, Any]] = [
         estimated_fix_minutes=45,
         fix_difficulty="moderate",
     ),
+    # ── Cookie Security ───────────────────────────────────────────────
+    _article(
+        "COK-001",
+        "KB-COK-001",
+        "Cookie Sent Without the Secure Flag",
+        summary="A cookie is set without `Secure`, so the browser will also send it over plain HTTP.",
+        technical_explanation=(
+            "The `Secure` attribute tells the browser to send a cookie only over HTTPS. "
+            "Without it, the cookie travels with any request to an http:// URL on the "
+            "domain — a hardcoded image, a mistyped link, a resource an attacker injected "
+            "on a shared network — in cleartext, where anyone on the path can read it.\n\n"
+            "For a session cookie this is the session itself, handed over with no "
+            "interaction from the user and no sign that anything happened.\n\n"
+            "HSTS reduces the exposure and does not remove it. The first visit before the "
+            "policy is cached is unprotected, and a subdomain outside the policy stays "
+            "unprotected permanently."
+        ),
+        remediation=(
+            "1. Add the Secure attribute wherever the cookie is set.\n\n"
+            "   PHP:\n"
+            "       session_set_cookie_params(['secure' => true, 'httponly' => true, "
+            "'samesite' => 'Lax']);\n\n"
+            "   WordPress (wp-config.php):\n"
+            "       define('FORCE_SSL_ADMIN', true);\n\n"
+            "2. If a proxy or CDN terminates TLS, confirm the application knows the "
+            "request was HTTPS — otherwise the framework omits Secure because it believes "
+            "the connection is plaintext. This is the usual cause on a site that already "
+            "redirects to HTTPS.\n\n"
+            "3. Add HSTS as well, so the browser never attempts the plaintext request in "
+            "the first place."
+        ),
+        short_description="A cookie is missing the Secure attribute.",
+        business_risk=(
+            "A session cookie readable on the network allows account takeover without a "
+            "password. For a site handling customer data, that is a reportable breach."
+        ),
+        security_risk=(
+            "Any plaintext request to the domain discloses the cookie to a network "
+            "observer. On shared or public Wi-Fi that observer is anyone."
+        ),
+        verification_steps=(
+            "curl -sI https://example.com/ | grep -i set-cookie\n\n"
+            "Every Set-Cookie line should contain Secure."
+        ),
+        best_practices=(
+            "Set Secure, HttpOnly and SameSite together — they defend different attacks "
+            "and cost nothing to combine. Prefer the framework's session configuration "
+            "over setting headers by hand, so every cookie inherits the same defaults."
+        ),
+        common_causes=(
+            "TLS terminated at a proxy without forwarding the scheme, so the application "
+            "believes the request was plaintext. Cookies set by plugins that predate "
+            "widespread HTTPS. Development configuration deployed unchanged."
+        ),
+        owasp=("A05:2021", "A02:2021"),
+        cwe=("CWE-614", "CWE-311"),
+        external=(
+            "https://developer.mozilla.org/docs/Web/HTTP/Headers/Set-Cookie",
+            "https://owasp.org/www-community/controls/SecureCookieAttribute",
+        ),
+        estimated_fix_minutes=15,
+        fix_difficulty="easy",
+    ),
+    _article(
+        "COK-002",
+        "KB-COK-002",
+        "Cookie Sent Without the HttpOnly Flag",
+        summary="A cookie is set without `HttpOnly`, so page scripts can read its value.",
+        technical_explanation=(
+            "`HttpOnly` hides a cookie from `document.cookie`. Without it, any JavaScript "
+            "running on the page can read the value and send it anywhere.\n\n"
+            "That is what turns a cross-site scripting flaw from defacement into account "
+            "takeover. The flaw might be in the theme, in a plugin, or in an analytics "
+            "snippet somebody pasted in — a WordPress site typically runs code from a "
+            "dozen sources, and any one of them is enough.\n\n"
+            "The flag does not prevent the flaw. It removes the most valuable thing the "
+            "flaw can reach."
+        ),
+        remediation=(
+            "1. Add HttpOnly wherever the cookie is set.\n\n"
+            "   PHP:\n"
+            "       session_set_cookie_params(['httponly' => true, 'secure' => true, "
+            "'samesite' => 'Lax']);\n\n"
+            "   nginx, for a cookie set upstream:\n"
+            "       proxy_cookie_flags ~ secure httponly samesite=lax;\n\n"
+            "2. If a script genuinely needs to read a value, split it: keep the session "
+            "identifier in an HttpOnly cookie and expose only the non-sensitive part.\n\n"
+            "3. Check cookies set by plugins as well as by the application — they are set "
+            "by separate code and often miss the flag."
+        ),
+        short_description="A cookie is missing the HttpOnly attribute.",
+        business_risk=(
+            "One cross-site scripting flaw anywhere on the site becomes a session theft "
+            "rather than a cosmetic defect."
+        ),
+        security_risk=(
+            "Any script on the page — first-party, plugin, or injected — can read the "
+            "cookie and exfiltrate it."
+        ),
+        verification_steps=(
+            "curl -sI https://example.com/ | grep -i set-cookie\n\n"
+            "Session cookies should contain HttpOnly."
+        ),
+        best_practices=(
+            "Treat HttpOnly as the default and justify each exception, rather than the "
+            "other way round. Review it whenever a new plugin sets a cookie."
+        ),
+        common_causes=(
+            "A framework default left unchanged. A cookie originally read by client-side "
+            "code whose consumer has since been removed. Plugins setting cookies directly "
+            "with setcookie() and omitting the flags."
+        ),
+        owasp=("A05:2021",),
+        cwe=("CWE-1004",),
+        external=(
+            "https://owasp.org/www-community/HttpOnly",
+            "https://developer.mozilla.org/docs/Web/HTTP/Cookies",
+        ),
+        estimated_fix_minutes=15,
+        fix_difficulty="easy",
+    ),
+    _article(
+        "COK-003",
+        "KB-COK-003",
+        "Cookie Sent Without a SameSite Attribute",
+        summary="A cookie is set without `SameSite`, leaving cross-site request protection to the browser default.",
+        technical_explanation=(
+            "`SameSite` controls whether a cookie accompanies a request that another site "
+            "originated. It is the cross-site request forgery defence that needs no token "
+            "and no code change.\n\n"
+            "Current browsers default an absent attribute to `Lax`, so the protection is "
+            "usually present — but it is the browser's decision rather than the site's, it "
+            "varies by browser and version, and older clients default to `None`. Setting "
+            "it explicitly is what makes the behaviour yours.\n\n"
+            "`SameSite=None` without `Secure` is the more serious case: the specification "
+            "requires the two together, and a browser seeing `None` alone rejects the "
+            "cookie entirely. That configuration is both unsafe and usually broken."
+        ),
+        remediation=(
+            "1. Set SameSite=Lax unless the cookie is genuinely needed cross-site.\n\n"
+            "   PHP:\n"
+            "       session_set_cookie_params(['samesite' => 'Lax', 'secure' => true, "
+            "'httponly' => true]);\n\n"
+            "2. Use Strict for cookies that should never accompany an inbound link — an "
+            "administrative session, for example. Be aware that a user following a link "
+            "from email will arrive logged out.\n\n"
+            "3. If a cookie must work in a third-party context — an embedded widget or a "
+            "payment iframe — use SameSite=None AND Secure together. Neither works "
+            "without the other."
+        ),
+        short_description="A cookie is missing an explicit SameSite attribute.",
+        business_risk=(
+            "A logged-in user visiting an attacker's page can be made to perform actions "
+            "on your site without knowing."
+        ),
+        security_risk=(
+            "Cross-site request forgery against any state-changing endpoint that relies on "
+            "the cookie for authentication."
+        ),
+        verification_steps=(
+            "curl -sI https://example.com/ | grep -i set-cookie\n\n"
+            "Each line should contain SameSite=Lax or SameSite=Strict, or SameSite=None "
+            "alongside Secure."
+        ),
+        best_practices=(
+            "Lax is the right default for a session cookie. Reserve None for cookies with "
+            "a demonstrated cross-site requirement, and pair it with Secure every time."
+        ),
+        common_causes=(
+            "Configuration written before SameSite was widely supported. A cookie set for "
+            "an embedded context that no longer exists. Relying on the browser default "
+            "because it currently happens to be safe."
+        ),
+        owasp=("A05:2021",),
+        cwe=("CWE-1275", "CWE-352"),
+        external=(
+            "https://developer.mozilla.org/docs/Web/HTTP/Headers/Set-Cookie/SameSite",
+            "https://owasp.org/www-community/attacks/csrf",
+        ),
+        estimated_fix_minutes=20,
+        fix_difficulty="easy",
+    ),
+    _article(
+        "COK-004",
+        "KB-COK-004",
+        "Cookie Scope or Lifetime Wider Than Necessary",
+        summary="A cookie is readable by more hosts, or lives longer, than its purpose requires.",
+        technical_explanation=(
+            "These are the cookie problems that survive a Secure/HttpOnly/SameSite "
+            "audit.\n\n"
+            "A Domain attribute broader than the host that set it shares the cookie with "
+            "every subdomain. A session scoped to example.com rather than app.example.com "
+            "is readable by the marketing site, the staging host, and anything else on the "
+            "domain — including whatever a subdomain takeover would put there.\n\n"
+            "A credential cookie that persists for years is a live credential on a shared "
+            "computer long after the user has stopped thinking about the site. It also "
+            "widens the window in which a stolen cookie remains useful.\n\n"
+            "Neither is automatically wrong, which is why this finding carries medium "
+            "confidence: a product genuinely spanning several subdomains needs the wider "
+            "Domain. What it should not be is accidental."
+        ),
+        remediation=(
+            "1. Remove the Domain attribute unless subdomains genuinely need the cookie. "
+            "Omitting it scopes the cookie to the exact host that set it, which is the "
+            "safe default.\n\n"
+            "2. If subdomains do need it, confirm that every one of them is trusted and "
+            "under your control — including any that a hosting provider may point "
+            "elsewhere.\n\n"
+            "3. Shorten the lifetime of credential cookies. A session cookie with no "
+            "Expires or Max-Age ends when the browser closes, which is the safest option; "
+            "a remember-me cookie rarely needs more than thirty days.\n\n"
+            "4. Use the __Host- name prefix for cookies that should never be shared. A "
+            "browser will only accept it when the cookie is Secure, has Path=/, and has no "
+            "Domain — so the protection is enforced rather than configured."
+        ),
+        short_description="A cookie is scoped to more hosts, or lives longer, than it needs.",
+        business_risk=(
+            "A cookie shared across subdomains is only as secure as the least secure "
+            "subdomain, which is frequently one nobody maintains."
+        ),
+        security_risk=(
+            "Subdomain compromise or takeover exposes the cookie. A long-lived credential "
+            "remains valid long after a device has changed hands."
+        ),
+        verification_steps=(
+            "curl -sI https://example.com/ | grep -i set-cookie\n\n"
+            "Check the Domain attribute against the host, and Max-Age against the purpose."
+        ),
+        best_practices=(
+            "Scope to the narrowest host that works. Prefer session cookies for "
+            "authentication and a separate, shorter-lived token for remember-me. Consider "
+            "the __Host- prefix, which makes the scoping unforgeable."
+        ),
+        common_causes=(
+            "A Domain set during a subdomain migration and never narrowed. A "
+            "remember-me duration copied from an example. Multisite configuration sharing "
+            "cookies across a network by default."
+        ),
+        owasp=("A05:2021",),
+        cwe=("CWE-565", "CWE-539"),
+        external=(
+            "https://developer.mozilla.org/docs/Web/HTTP/Headers/Set-Cookie",
+            "https://datatracker.ietf.org/doc/html/rfc6265#section-4.1.2.3",
+        ),
+        estimated_fix_minutes=30,
+        fix_difficulty="moderate",
+    ),
+    # ── WordPress ─────────────────────────────────────────────────────
+    _article(
+        "WP-001",
+        "KB-WP-001",
+        "WordPress Detected",
+        summary="The site is running WordPress. This is a fact, not a fault.",
+        technical_explanation=(
+            "InspectWP identified WordPress from the homepage alone — asset paths under "
+            "wp-content and wp-includes, the REST API link, the generator meta tag, or "
+            "headers WordPress adds.\n\n"
+            "Running WordPress is not a weakness. It is recorded because it determines "
+            "which other checks apply, and because a report listing WordPress findings "
+            "without ever stating that the site IS WordPress reads as an assumption "
+            "rather than an observation."
+        ),
+        remediation=(
+            "No action is required. If you would prefer the platform to be less obvious, "
+            "removing the generator meta tag and versioned asset query strings makes "
+            "casual identification harder — see KB-WP-002.\n\n"
+            "Treat that as tidiness rather than security. Anyone determined enough to "
+            "attack the site will identify WordPress from the asset paths regardless."
+        ),
+        short_description="The site runs WordPress.",
+        business_risk="None on its own.",
+        security_risk=(
+            "Knowing the platform narrows an attacker's search, but WordPress is "
+            "identifiable from markup that cannot practically be removed."
+        ),
+        verification_steps="curl -s https://example.com/ | grep -Eo 'wp-(content|includes)'",
+        best_practices=(
+            "Keep core, themes and plugins current. Platform obscurity is not a control; "
+            "patching is."
+        ),
+        owasp=(),
+        cwe=("CWE-200",),
+        external=("https://wordpress.org/documentation/article/hardening-wordpress/",),
+        estimated_fix_minutes=0,
+        fix_difficulty="easy",
+    ),
+    _article(
+        "WP-003",
+        "KB-WP-003",
+        "XML-RPC Enabled",
+        summary="xmlrpc.php is reachable, which removes rate limiting from two attacks.",
+        technical_explanation=(
+            "XML-RPC is a legacy remote interface, largely superseded by the REST API. It "
+            "is not a vulnerability, but it weakens two defences.\n\n"
+            "system.multicall packs many operations into one HTTP request. A login "
+            "throttle that counts requests sees one request carrying hundreds of password "
+            "attempts, so the throttle counts one.\n\n"
+            "pingback.ping asks the site to fetch a URL you specify. That makes the site a "
+            "reflector for requests aimed at a third party — participation in someone "
+            "else's attack, from your IP address and your bandwidth."
+        ),
+        remediation=(
+            "1. If nothing uses it, block it at the web server, which costs no PHP:\n\n"
+            "   Apache:\n"
+            '       <Files "xmlrpc.php">\n'
+            "           Require all denied\n"
+            "       </Files>\n\n"
+            "   nginx:\n"
+            "       location = /xmlrpc.php { deny all; return 404; }\n\n"
+            "2. If something does use it — the classic mobile app, or Jetpack — disable "
+            "just the dangerous method instead:\n\n"
+            "       add_filter('xmlrpc_methods', function ($methods) {\n"
+            "           unset($methods['pingback.ping']);\n"
+            "           return $methods;\n"
+            "       });\n\n"
+            "3. Check what actually calls it before blocking. Jetpack and some backup "
+            "plugins depend on XML-RPC, and blocking it silently breaks them."
+        ),
+        short_description="The XML-RPC endpoint is publicly reachable.",
+        business_risk=(
+            "Credential attacks proceed faster than your login throttling suggests, and "
+            "the site can be enlisted in attacks on others."
+        ),
+        security_risk=(
+            "Amplified brute-force via system.multicall; outbound request reflection via "
+            "pingback.ping."
+        ),
+        verification_steps=(
+            "curl -s https://example.com/xmlrpc.php\n\n"
+            "A blocked endpoint returns 403 or 404. If it answers 'XML-RPC server accepts "
+            "POST requests only', it is still enabled."
+        ),
+        best_practices=(
+            "Disable it unless a specific integration needs it. If one does, disable "
+            "pingback and keep the rest."
+        ),
+        common_causes="Enabled by default in WordPress and rarely reviewed.",
+        owasp=("A05:2021",),
+        cwe=("CWE-16",),
+        external=(
+            "https://wordpress.org/documentation/article/hardening-wordpress/",
+            "https://developer.wordpress.org/apis/xml-rpc/",
+        ),
+        estimated_fix_minutes=15,
+        fix_difficulty="easy",
+    ),
+    _article(
+        "WP-004",
+        "KB-WP-004",
+        "REST API User Enumeration",
+        summary="The REST API publishes your usernames to anyone.",
+        technical_explanation=(
+            "/wp-json/wp/v2/users returns the site's authors, and each entry's slug is the "
+            "username. WordPress serves this by design so themes can list contributors.\n\n"
+            "For a magazine that is a feature. For most sites it turns password guessing "
+            "from two unknowns into one: an attacker stops guessing who and guesses only "
+            "what. It also identifies the administrator, which is the account they will "
+            "target."
+        ),
+        remediation=(
+            "1. Restrict the endpoint to authenticated callers:\n\n"
+            "       add_filter('rest_endpoints', function ($endpoints) {\n"
+            "           if (isset($endpoints['/wp/v2/users'])) {\n"
+            "               unset($endpoints['/wp/v2/users']);\n"
+            "           }\n"
+            "           return $endpoints;\n"
+            "       });\n\n"
+            "   Check first whether your theme uses the endpoint for an author page.\n\n"
+            "2. Block author archive enumeration too, which discloses the same names "
+            "through /?author=1:\n\n"
+            "       add_action('template_redirect', function () {\n"
+            "           if (is_author()) { wp_redirect(home_url(), 301); exit; }\n"
+            "       });\n\n"
+            "3. Use display names that differ from login names, so a disclosed author "
+            "name is not also a username.\n\n"
+            "4. Enable two-factor authentication. Once a username is known — and it "
+            "usually can be — the password is the only thing left."
+        ),
+        short_description="Usernames are published through the REST API.",
+        business_risk=(
+            "Credential attacks become materially easier, and the administrator account "
+            "is identified for the attacker."
+        ),
+        security_risk="Half of every credential pair is disclosed without authentication.",
+        verification_steps=(
+            "curl -s https://example.com/wp-json/wp/v2/users\n\n"
+            "Expect 401 or an empty array. A list containing slug values is the disclosure."
+        ),
+        best_practices=(
+            "Assume usernames will leak eventually and defend the password: two-factor "
+            "authentication and login throttling matter more than concealment."
+        ),
+        common_causes="WordPress default. Author archives enabled by the theme.",
+        owasp=("A01:2021",),
+        cwe=("CWE-200",),
+        external=(
+            "https://developer.wordpress.org/rest-api/reference/users/",
+            "https://owasp.org/www-community/attacks/Brute_force_attack",
+        ),
+        estimated_fix_minutes=30,
+        fix_difficulty="moderate",
+    ),
+    _article(
+        "WP-005",
+        "KB-WP-005",
+        "Directory Listing Enabled",
+        summary="A WordPress directory is served as a browsable index of its contents.",
+        technical_explanation=(
+            "With no index file and no explicit configuration, many web servers respond to "
+            "a directory request with a listing of everything inside it.\n\n"
+            "For /wp-content/uploads/ that is every file ever uploaded, including files "
+            "nobody linked to — draft attachments, exported spreadsheets, a database dump "
+            "someone left there once. For /wp-content/plugins/ it is the plugin inventory, "
+            "which is otherwise something an attacker has to guess at."
+        ),
+        remediation=(
+            "1. Disable indexing at the server.\n\n"
+            "   Apache, in .htaccess or the virtual host:\n"
+            "       Options -Indexes\n\n"
+            "   nginx, in the server or location block:\n"
+            "       autoindex off;\n\n"
+            "2. Review what the listing exposed before you close it. Anything that should "
+            "not have been public is now known to have been public, and the remedy for "
+            "that file is different from the remedy for the listing.\n\n"
+            "3. Move genuinely private files out of the web root entirely. A directory "
+            "index is one way they leak; a guessed filename is another, and only "
+            "relocation addresses both."
+        ),
+        short_description="A directory is browsable.",
+        business_risk=(
+            "Files never intended for publication become discoverable without any "
+            "vulnerability being exploited."
+        ),
+        security_risk=(
+            "Inventory disclosure: uploads, plugin names and versions, backups left in "
+            "place."
+        ),
+        verification_steps=(
+            "curl -s https://example.com/wp-content/uploads/\n\n"
+            "Expect 403 or a redirect. An HTML list of filenames is the finding."
+        ),
+        best_practices=(
+            "Disable indexing globally rather than per directory, so a new directory is "
+            "covered by default."
+        ),
+        common_causes=(
+            "Server defaults. An index.php removed during a migration. A directory created "
+            "by a plugin outside the paths the hardening covered."
+        ),
+        owasp=("A01:2021",),
+        cwe=("CWE-548",),
+        external=(
+            "https://owasp.org/www-project-web-security-testing-guide/",
+            "https://httpd.apache.org/docs/current/mod/core.html#options",
+        ),
+        estimated_fix_minutes=15,
+        fix_difficulty="easy",
+    ),
+    _article(
+        "WP-006",
+        "KB-WP-006",
+        "Readme File Accessible",
+        summary="WordPress ships readme.html, which names the version to anyone.",
+        technical_explanation=(
+            "/readme.html is part of a WordPress install and states the version in plain "
+            "text. It serves no purpose on a live site — it is documentation for whoever "
+            "installed it, and they have already finished.\n\n"
+            "It is reported separately from the version disclosure in KB-WP-002 because "
+            "the fix is different: that one is a tag to remove, this one is a file to "
+            "delete. Treating them as one finding means doing half the work and believing "
+            "it is done."
+        ),
+        remediation=(
+            "1. Delete the file:\n\n"
+            "       rm /path/to/wordpress/readme.html\n\n"
+            "2. Expect it to come back. A core update restores it, so either add the "
+            "deletion to your deployment process or block the path at the server:\n\n"
+            "   nginx:\n"
+            "       location = /readme.html { deny all; return 404; }\n\n"
+            "3. Delete license.txt at the same time — see KB-WP-007. It is the same "
+            "housekeeping and the same update restores it."
+        ),
+        short_description="readme.html is publicly readable.",
+        business_risk="Contributes to version disclosure; no direct impact alone.",
+        security_risk="Confirms WordPress and names the version without authentication.",
+        verification_steps=(
+            "curl -sI https://example.com/readme.html\n\n"
+            "Expect 403 or 404."
+        ),
+        best_practices=(
+            "Automate the deletion in your deployment, since a core update puts it back."
+        ),
+        common_causes="Default installation, never tidied. Restored by a core update.",
+        owasp=("A05:2021",),
+        cwe=("CWE-200",),
+        external=("https://wordpress.org/documentation/article/hardening-wordpress/",),
+        estimated_fix_minutes=5,
+        fix_difficulty="easy",
+    ),
+    _article(
+        "WP-007",
+        "KB-WP-007",
+        "License File Accessible",
+        summary="WordPress ships license.txt, which confirms the platform.",
+        technical_explanation=(
+            "/license.txt is the GPL text WordPress distributes. It is identical on every "
+            "install and discloses nothing beyond confirming that the site is WordPress.\n\n"
+            "It is reported because of what it indicates rather than what it contains: "
+            "core files deployed and never cleaned up. That is the same housekeeping gap "
+            "that leaves readme.html and wp-admin/install.php in place, and those do "
+            "matter."
+        ),
+        remediation=(
+            "1. Delete the file:\n\n"
+            "       rm /path/to/wordpress/license.txt\n\n"
+            "2. A core update will restore it, so block the path or automate the removal "
+            "in your deployment.\n\n"
+            "3. Treat this as a prompt to check the rest: readme.html, "
+            "wp-admin/install.php, and any wp-config backup left beside the original."
+        ),
+        short_description="license.txt is publicly readable.",
+        business_risk="Negligible on its own.",
+        security_risk=(
+            "Confirms the platform, and indicates a default install that was never "
+            "hardened."
+        ),
+        verification_steps="curl -sI https://example.com/license.txt",
+        best_practices="Remove it with readme.html as one deployment step.",
+        common_causes="Default installation, never tidied.",
+        owasp=("A05:2021",),
+        cwe=("CWE-200",),
+        external=("https://wordpress.org/documentation/article/hardening-wordpress/",),
+        estimated_fix_minutes=5,
+        fix_difficulty="easy",
+    ),
+    _article(
+        "WP-008",
+        "KB-WP-008",
+        "Debug Log Accessible",
+        summary="wp-content/debug.log is readable over HTTP, and PHP logs leak a great deal.",
+        technical_explanation=(
+            "WP_DEBUG_LOG writes PHP errors to wp-content/debug.log — a path inside the "
+            "web root, which the server serves like any other file.\n\n"
+            "PHP error output is not sanitised. It routinely contains absolute filesystem "
+            "paths, SQL fragments including query values, POST data, API keys passed as "
+            "function arguments, and the stack of whatever was executing. The file grows "
+            "for as long as debugging stays on.\n\n"
+            "The usual history is ordinary: a developer enabled debugging to diagnose a "
+            "problem, fixed the problem, and left the setting."
+        ),
+        remediation=(
+            "1. Turn debug logging off in wp-config.php:\n\n"
+            "       define('WP_DEBUG', false);\n"
+            "       define('WP_DEBUG_LOG', false);\n"
+            "       define('WP_DEBUG_DISPLAY', false);\n\n"
+            "2. Delete the existing log. Turning logging off does not remove what has "
+            "already been written, and the file remains readable.\n\n"
+            "       rm wp-content/debug.log\n\n"
+            "3. If you need logging on a live site, write it outside the web root:\n\n"
+            "       define('WP_DEBUG_LOG', '/var/log/wordpress/debug.log');\n\n"
+            "4. Block the path as defence in depth:\n\n"
+            "   nginx:\n"
+            "       location ~* /wp-content/debug\\.log { deny all; return 404; }\n\n"
+            "5. Treat what the log contained as disclosed. If it held database errors "
+            "with query values, or an API key, rotate the credential."
+        ),
+        short_description="A PHP debug log is publicly readable.",
+        business_risk=(
+            "Whatever the site logged is public. That commonly includes customer data in "
+            "query fragments and credentials passed as arguments."
+        ),
+        security_risk=(
+            "Path disclosure, database structure, and frequently secrets — all without "
+            "authentication."
+        ),
+        verification_steps=(
+            "curl -sI https://example.com/wp-content/debug.log\n\n"
+            "Expect 403 or 404. Any 200 with content is the finding."
+        ),
+        best_practices=(
+            "Never write logs inside the web root. Treat a leaked log as a disclosure of "
+            "everything in it, not merely as a misconfiguration."
+        ),
+        common_causes=(
+            "Debugging enabled to diagnose a problem and never disabled. A staging "
+            "configuration deployed to production unchanged."
+        ),
+        owasp=("A01:2021", "A09:2021"),
+        cwe=("CWE-532",),
+        external=(
+            "https://wordpress.org/documentation/article/debugging-in-wordpress/",
+            "https://owasp.org/www-project-top-ten/",
+        ),
+        estimated_fix_minutes=20,
+        fix_difficulty="easy",
+    ),
+    _article(
+        "WP-009",
+        "KB-WP-009",
+        "wp-config Backup Detected",
+        summary="A backup copy of wp-config.php is served as plain text, exposing the database credentials.",
+        technical_explanation=(
+            "wp-config.php holds the database name, host, username and password, plus the "
+            "authentication salts that sign session cookies.\n\n"
+            "PHP never serves the original because the interpreter executes it. Rename it "
+            "to wp-config.php.bak or .save and the extension no longer maps to PHP — so "
+            "the server sends the source, credentials included, to anyone who asks.\n\n"
+            "This is the most severe finding this scanner produces, and it is almost never "
+            "caused by an attack. It is caused by an editor writing a backup, or by "
+            "someone taking a copy before a change and forgetting it."
+        ),
+        remediation=(
+            "1. Delete the file immediately:\n\n"
+            "       rm wp-config.php.bak wp-config.php.save\n\n"
+            "2. TREAT THE CREDENTIALS AS COMPROMISED. The file was publicly readable; you "
+            "cannot know who read it. Change the database password and update wp-config.php.\n\n"
+            "3. Regenerate the authentication salts at "
+            "https://api.wordpress.org/secret-key/1.1/salt/ and replace them in "
+            "wp-config.php. This invalidates every existing session, including any an "
+            "attacker holds.\n\n"
+            "4. Review database and access logs for connections you cannot account for.\n\n"
+            "5. Block the pattern at the server so the next backup is not served:\n\n"
+            "   nginx:\n"
+            "       location ~* wp-config\\.php.+ { deny all; return 404; }\n\n"
+            "6. Stop editing configuration files in place on the server. Edit locally and "
+            "deploy, so no backup is ever written into the web root."
+        ),
+        short_description="A readable wp-config backup exposes the database credentials.",
+        business_risk=(
+            "Complete database compromise: customer data, orders, users. On shared hosting "
+            "frequently more than one site's."
+        ),
+        security_risk=(
+            "Database credentials and authentication salts disclosed to unauthenticated "
+            "visitors. Full read and write access to the database."
+        ),
+        verification_steps=(
+            "curl -sI https://example.com/wp-config.php.bak\n"
+            "curl -sI https://example.com/wp-config.php.save\n\n"
+            "Both must return 403 or 404."
+        ),
+        best_practices=(
+            "Never create backups inside the web root. Use version control and deployment "
+            "rather than in-place edits. Consider moving wp-config.php one directory above "
+            "the web root, which WordPress supports."
+        ),
+        common_causes=(
+            "An editor's automatic backup. A manual copy taken before a change. A migration "
+            "that copied the whole directory including working files."
+        ),
+        owasp=("A01:2021", "A05:2021"),
+        cwe=("CWE-530", "CWE-538"),
+        external=(
+            "https://wordpress.org/documentation/article/editing-wp-config-php/",
+            "https://owasp.org/www-community/vulnerabilities/Information_exposure_through_query_strings_in_url",
+        ),
+        estimated_fix_minutes=60,
+        fix_difficulty="moderate",
+    ),
+    _article(
+        "WP-010",
+        "KB-WP-010",
+        "Installation Files Exposed",
+        summary="wp-admin/install.php is still reachable, which is either a version leak or a takeover.",
+        technical_explanation=(
+            "Which of two things this means depends on the state of the site, and both are "
+            "bad.\n\n"
+            "On a finished install, install.php reports that WordPress is already installed "
+            "and names the version — a disclosure equivalent to readme.html.\n\n"
+            "On an UNFINISHED one — a fresh deployment, a restored backup whose database "
+            "did not come with it, a staging copy pointed at an empty database — the page "
+            "offers to configure the site. Whoever reaches it first chooses the "
+            "administrator username and password. That is a complete takeover requiring no "
+            "vulnerability and no skill.\n\n"
+            "InspectWP does not submit the form, so it cannot tell you which case applies. "
+            "Check that yourself, and check it first."
+        ),
+        remediation=(
+            "1. Confirm which case you are in by opening the page. If it offers a setup "
+            "form, the site is unconfigured and anyone can claim it — treat that as "
+            "urgent.\n\n"
+            "2. Block the installer at the server once installation is complete:\n\n"
+            "   Apache:\n"
+            '       <Files "install.php">\n'
+            "           Require all denied\n"
+            "       </Files>\n\n"
+            "   nginx:\n"
+            "       location = /wp-admin/install.php { deny all; return 404; }\n"
+            "       location = /wp-admin/setup-config.php { deny all; return 404; }\n\n"
+            "3. Do not simply delete the file. A core update restores it, so a server rule "
+            "outlasts a deletion.\n\n"
+            "4. If the site was unconfigured, assume someone may have completed the "
+            "installation. Verify the administrator accounts before doing anything else."
+        ),
+        short_description="The WordPress installer is publicly reachable.",
+        business_risk=(
+            "On an unconfigured site, anyone can take ownership. On a configured one, the "
+            "version is disclosed."
+        ),
+        security_risk=(
+            "Site takeover where installation is incomplete; version disclosure otherwise."
+        ),
+        verification_steps=(
+            "curl -sI https://example.com/wp-admin/install.php\n\n"
+            "Expect 403 or 404 on a live site."
+        ),
+        best_practices=(
+            "Block installer paths in the server configuration as part of deployment, so "
+            "the protection survives core updates."
+        ),
+        common_causes=(
+            "Installation completed but never hardened. A staging copy deployed with no "
+            "database. A restored backup whose database restore failed."
+        ),
+        owasp=("A01:2021", "A05:2021"),
+        cwe=("CWE-200", "CWE-284"),
+        external=("https://wordpress.org/documentation/article/hardening-wordpress/",),
+        estimated_fix_minutes=20,
+        fix_difficulty="easy",
+    ),
+    # ── SSL/TLS ───────────────────────────────────────────────────────
+    _article(
+        "WP-011",
+        "KB-WP-011",
+        "WordPress Plugins Detected",
+        summary="The plugins your site publishes in its own page source, with the versions their assets advertise.",
+        technical_explanation=(
+            "WordPress serves plugin assets from predictable public paths — "
+            "/wp-content/plugins/<name>/ — and appends the plugin's version to each "
+            "URL. Every one of those addresses is written into your homepage for a "
+            "browser to fetch, so anyone viewing the page source can read the same "
+            "list InspectWP just did.\n\n"
+            "This is not a weakness. It is the context that makes the rest of the "
+            "report actionable: most WordPress compromises arrive through a plugin "
+            "rather than through core, so knowing which plugins are installed and "
+            "what versions they claim turns 'keep your plugins updated' into a list "
+            "of specific things to check.\n\n"
+            "TWO LIMITS WORTH UNDERSTANDING. The list is a floor, not a census — a "
+            "plugin with no front-end assets, which includes most security and "
+            "backup plugins, publishes nothing on the homepage and does not appear "
+            "here. And the version comes from the asset's query string, which "
+            "WordPress defaults to the plugin version but which a plugin may set to "
+            "anything. Treat both as observations rather than as an audit."
+        ),
+        remediation=(
+            "There is nothing to fix here. The useful actions are:\n\n"
+            "1. Check each plugin listed against its current release. Plugins, then "
+            "themes, then core, is the order in which WordPress sites are actually "
+            "attacked.\n\n"
+            "2. Remove plugins you do not use. Deactivating is not enough — a "
+            "deactivated plugin's files are still on disk and still reachable, and "
+            "several notable vulnerabilities have been exploitable in plugins that "
+            "were switched off.\n\n"
+            "3. If you would rather not advertise versions, remove the query string "
+            "from asset URLs:\n\n"
+            "       add_filter('script_loader_src', fn($src) => remove_query_arg('ver', $src));\n"
+            "       add_filter('style_loader_src', fn($src) => remove_query_arg('ver', $src));\n\n"
+            "   Understand what this buys: it slows down casual scanning and does "
+            "nothing against anyone who looks at the plugin's own files. Update "
+            "first; hide second.\n\n"
+            "4. Turn on automatic updates for plugins you trust, under Plugins in "
+            "the admin. The risk of an unattended update is almost always smaller "
+            "than the risk of an unpatched one."
+        ),
+        short_description="The plugins visible in your page source, with versions.",
+        business_risk=(
+            "An outdated plugin with a public advisory is the most common route "
+            "into a WordPress site. Publishing versions tells an attacker which "
+            "advisories to read."
+        ),
+        security_risk=(
+            "Plugin and version disclosure lets an attacker match your installation "
+            "against known vulnerabilities without probing the site further."
+        ),
+        verification_steps=(
+            "curl -s https://example.com/ | grep -Eo 'wp-content/plugins/[^/]+' | sort -u\n\n"
+            "The same list this finding reports."
+        ),
+        best_practices=(
+            "Fewer plugins is better security. Delete what you do not use rather "
+            "than deactivating it, and prefer plugins with a recent release and an "
+            "active maintainer."
+        ),
+        common_causes="WordPress default behaviour — the paths and versions are how it loads assets.",
+        owasp=("A06:2021",),
+        cwe=("CWE-200", "CWE-1104"),
+        external=(
+            "https://wordpress.org/documentation/article/manage-plugins/",
+            "https://owasp.org/www-project-top-ten/2021/A06_2021-Vulnerable_and_Outdated_Components",
+        ),
+        estimated_fix_minutes=0,
+        fix_difficulty="easy",
+    ),
+    _article(
+        "WP-012",
+        "KB-WP-012",
+        "WordPress Theme Detected",
+        summary="The active theme, its parent if it has one, and whether customisations are protected from updates.",
+        technical_explanation=(
+            "WordPress enqueues the active theme's style.css and continues serving "
+            "the parent theme's assets when a child theme is in use. Two theme names "
+            "in the page source with one stylesheet between them is what identifies a "
+            "child theme.\n\n"
+            "WHY THE CHILD-THEME ANSWER MATTERS. Editing a parent theme directly "
+            "works until that theme updates, at which point every change is "
+            "overwritten. That is not a security problem by itself — it becomes one "
+            "reliably, because the usual response to losing customisations is to stop "
+            "updating the theme. An unmaintained theme is among the most common ways "
+            "a WordPress site is compromised, and it arrives through this exact "
+            "sequence.\n\n"
+            "Any additional theme still serving assets is also listed. An inactive "
+            "theme's files remain on disk and remain reachable, so it still needs "
+            "updating — or deleting."
+        ),
+        remediation=(
+            "1. If you have customised a theme and no child theme is reported, "
+            "create one before the next update. Two files are enough:\n\n"
+            "       /wp-content/themes/yourtheme-child/style.css\n"
+            "       /*\n"
+            "        Theme Name: Your Theme Child\n"
+            "        Template: yourtheme\n"
+            "       */\n\n"
+            "       /wp-content/themes/yourtheme-child/functions.php\n"
+            "       <?php\n"
+            "       add_action('wp_enqueue_scripts', function () {\n"
+            "           wp_enqueue_style('parent', get_parent_theme_file_uri('style.css'));\n"
+            "       });\n\n"
+            "   Then move your customisations into it and activate it.\n\n"
+            "2. Delete themes you are not using. A default theme kept for emergencies "
+            "is reasonable; three abandoned ones are three things to patch.\n\n"
+            "3. Keep the PARENT theme updated. A child theme does not receive "
+            "security fixes — the parent does, and the child exists so that updating "
+            "it is safe.\n\n"
+            "4. If your theme came from outside the WordPress directory, confirm it "
+            "still has a maintainer. An abandoned commercial theme is the hardest "
+            "case to fix later."
+        ),
+        short_description="The active theme, its parent, and any others still serving assets.",
+        business_risk=(
+            "A theme that cannot be updated without losing your site's design tends "
+            "not to be updated at all, and an unmaintained theme is a common route "
+            "to compromise."
+        ),
+        security_risk=(
+            "Theme and version disclosure aids targeting. An unused theme left on "
+            "disk remains exploitable whether or not it is active."
+        ),
+        verification_steps=(
+            "curl -s https://example.com/ | grep -Eo 'wp-content/themes/[^/]+' | sort -u"
+        ),
+        best_practices=(
+            "Customise through a child theme, keep the parent updated, and delete "
+            "themes you do not use rather than leaving them deactivated."
+        ),
+        common_causes=(
+            "Customisation applied directly to a parent theme. Themes installed while "
+            "evaluating options and never removed."
+        ),
+        owasp=("A06:2021",),
+        cwe=("CWE-200", "CWE-1104"),
+        external=(
+            "https://developer.wordpress.org/themes/advanced-topics/child-themes/",
+            "https://wordpress.org/documentation/article/manage-themes/",
+        ),
+        estimated_fix_minutes=45,
+        fix_difficulty="moderate",
+    ),
 ]
-
-
-__all__ = ["KNOWLEDGE_BASE_ARTICLES"]

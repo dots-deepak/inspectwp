@@ -4,12 +4,13 @@ import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Copy, FileCode, FileText, Globe } from 'lucide-react'
+import { Check, Copy, FileCode, FileText } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardSection, CardTitle } from '@/components/ui/card'
 import { SkeletonCard } from '@/components/ui/skeleton'
 import { VerificationCard } from '@/components/security/verification-card'
+import { PlacementGuide } from './placement-guide'
 import { PageHeader } from '@/layouts/app-shell'
 import { websites } from '@/services/api/resources'
 import { queryKeys } from '@/services/api/queryKeys'
@@ -39,19 +40,13 @@ const METHODS = [
     id: 'html_meta_tag',
     icon: FileCode,
     title: 'Meta tag',
-    description: 'Add one tag to your homepage. Needs theme or template access.',
+    description: 'Add one tag to your homepage. Needs theme or plugin access.',
   },
   {
     id: 'verification_file',
     icon: FileText,
     title: 'File upload',
     description: 'Upload a small text file. Needs FTP, SFTP, or a file manager.',
-  },
-  {
-    id: 'dns_txt_record',
-    icon: Globe,
-    title: 'DNS record',
-    description: 'Add a TXT record. Needs registrar or DNS access.',
   },
 ] as const
 
@@ -96,14 +91,26 @@ export default function VerifyPage() {
   const state = verification.data
   const verified = state?.verification_status === 'verified'
   const token = state?.verification_token ?? null
-  // The value the user must place, whichever method they chose. Hoisted so the render and
-  // the copy button cannot disagree, and narrowed to a string so `copy` type-checks.
-  const placement =
-    state?.instructions?.meta_tag ??
-    state?.instructions?.dns_record ??
-    state?.instructions?.file_content ??
-    token ??
-    ''
+  const instructions = state?.instructions
+
+  // WHAT THE USER MUST PLACE, TAKEN FROM THE API'S OWN FIELDS.
+  //
+  // This previously read `instructions.meta_tag` and `instructions.dns_record`,
+  // neither of which the API sends — so it fell through to the raw token and
+  // displayed a bare hex string under the heading "Add this meta tag". The server
+  // sends `snippet`, which is the complete `<meta …>` element.
+  //
+  // `websites.md` §8.3 puts the guidance on the server on purpose: "a change to
+  // the verification mechanism does not require a frontend release". Guessing the
+  // key names defeated exactly that.
+  const placement = instructions?.snippet ?? instructions?.file_content ?? token ?? ''
+
+  // The methods the API says it supports, not the ones this file happens to list.
+  // The page used to offer DNS, which Phase 1 rejects — presenting a choice the
+  // server refuses is worse than presenting fewer choices.
+  const offered = state?.available_methods?.length
+    ? METHODS.filter((method) => state.available_methods?.includes(method.id))
+    : METHODS
 
   const copy = async (value: string) => {
     try {
@@ -165,7 +172,7 @@ export default function VerifyPage() {
               </CardHeader>
               <CardContent>
                 <ul className="grid gap-2 sm:grid-cols-3">
-                  {METHODS.map((method) => (
+                  {offered.map((method) => (
                     <li key={method.id}>
                       <button
                         type="button"
@@ -194,14 +201,14 @@ export default function VerifyPage() {
             <Card>
               <CardHeader>
                 <CardTitle as="h2">
-                  {state?.verification_method === 'html_meta_tag'
-                    ? 'Add this meta tag'
-                    : state?.verification_method === 'dns_txt_record'
-                      ? 'Add this DNS record'
-                      : 'Upload this file'}
+                  {state?.verification_method === 'verification_file'
+                    ? 'Upload this file'
+                    : 'Add this meta tag'}
                 </CardTitle>
+                {/* The API's own one-liner, not ours — §8.3 keeps the wording on the
+                 * server so the CLI and the plugin say the same thing. */}
                 <p className="text-xs text-muted-foreground">
-                  Place it exactly as shown, then run the check.
+                  {instructions?.summary ?? 'Place it exactly as shown, then run the check.'}
                 </p>
               </CardHeader>
               <CardContent className="flex flex-col gap-4">
@@ -219,13 +226,13 @@ export default function VerifyPage() {
                 <CardSection className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-2xs uppercase tracking-wide text-muted-foreground">
-                      {state?.verification_method === 'html_meta_tag'
-                        ? 'Meta tag'
-                        : state?.verification_method === 'dns_txt_record'
-                          ? 'TXT value'
-                          : 'File contents'}
+                      {state?.verification_method === 'verification_file'
+                        ? 'File contents'
+                        : 'Meta tag'}
                     </p>
-                    <p className="mt-1 break-all font-mono text-xs">{placement}</p>
+                    <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-all font-mono text-xs">
+                      <code>{placement}</code>
+                    </pre>
                   </div>
                   <Button
                     variant="outline"
@@ -254,6 +261,16 @@ export default function VerifyPage() {
                   </Button>
                 </div>
 
+                {instructions?.notes?.length ? (
+                  <ul className="flex flex-col gap-1.5 border-t pt-3">
+                    {instructions.notes.map((note) => (
+                      <li key={note} className="text-2xs leading-relaxed text-muted-foreground">
+                        {note}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+
                 {state?.verification_status === 'failed' ? (
                   <Alert variant="warning">
                     <AlertTitle>The token was not found</AlertTitle>
@@ -266,6 +283,12 @@ export default function VerifyPage() {
               </CardContent>
             </Card>
           )}
+
+          {/* Only once a method is chosen — a guide to placing something the user
+           * has not been given yet is noise on the screen where they are choosing. */}
+          {token && !verified ? (
+            <PlacementGuide method={state?.verification_method} />
+          ) : null}
         </div>
 
         <div className="flex flex-col gap-4">

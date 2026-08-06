@@ -45,11 +45,15 @@ export function CardTitle({
   className,
   as = 'h3',
   ...props
-}: React.HTMLAttributes<HTMLHeadingElement> & { as?: 'h2' | 'h3' | 'h4' }) {
+}: React.HTMLAttributes<HTMLHeadingElement> & { as?: 'h1' | 'h2' | 'h3' | 'h4' }) {
   const merged = { className: cn('text-lg font-medium leading-tight', className), ...props }
   // An explicit switch rather than a dynamic tag: a polymorphic component with a forwarded ref
   // does not narrow under `strict`, and the cast that would silence it is the kind that hides a
   // real mismatch later. Three branches cost nothing.
+  // `h1` is for a card that IS the page — the error and not-found screens, where the card
+  // carries the only heading there is. Omitting it forced those pages to either mislabel
+  // their heading as an `h2` or stop using the component.
+  if (as === 'h1') return <h1 {...merged} />
   if (as === 'h2') return <h2 {...merged} />
   if (as === 'h4') return <h4 {...merged} />
   return <h3 {...merged} />

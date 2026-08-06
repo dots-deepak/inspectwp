@@ -70,7 +70,9 @@ from app.scanners.collectors.dns.collector import DNSCollector
 from app.scanners.collectors.dns.records import DNSSnapshot
 from app.scanners.collectors.error_page import ErrorPageCollector, SoftErrorBaseline
 from app.scanners.collectors.files import KnownFileCollector
+from app.scanners.collectors.known_files import ALL_KNOWN_FILES, WORDPRESS_FILES
 from app.scanners.collectors.server import ServerProbe, ServerProbeCollector
+from app.scanners.collectors.wordpress import fingerprint
 from app.scanners.context import ScanContext
 from app.scanners.http.client import ScannerHTTPClient
 from app.scanners.http.exceptions import ScannerHTTPError
@@ -137,7 +139,22 @@ class EvidenceScanModule:
                     baseline = await ErrorPageCollector().collect(
                         probe_client, context.primary_url, budget
                     )
-                    artifacts = await KnownFileCollector().collect(
+                    # WORDPRESS PATHS ARE PROBED ONLY WHEN THE HOMEPAGE SAYS
+                    # WORDPRESS. `known_files.py` reserved ten requests for the
+                    # packs that followed and the WordPress pack spends seven of
+                    # them — but spending those on a Django site would burn the
+                    # reserve on the majority of targets that are not WordPress,
+                    # and would put `/wp-json/` requests in their logs for nothing.
+                    #
+                    # The homepage has already been fetched at this point, which is
+                    # what makes the decision available before the probes run.
+                    wordpress = fingerprint(
+                        response.body, {k: v for k, v in response.headers.items()}
+                    )
+                    probe_set = ALL_KNOWN_FILES + (
+                        WORDPRESS_FILES if wordpress.detected else ()
+                    )
+                    artifacts = await KnownFileCollector(probe_set).collect(
                         probe_client, context.primary_url, budget, baseline
                     )
                     # LAST, because its directory probes are derived from the
@@ -179,7 +196,11 @@ class EvidenceScanModule:
         # re-run for a verification scan (ADR-012, RULE_ENGINE.md §18). Passing it
         # straight through means this module does not need to know which of §18's
         # two scan types it is performing.
-        report = await self._engine.run(rule_context, rule_ids=context.verifying_rule_ids or None)
+        report = await self._engine.run(
+            rule_context,
+            rule_ids=context.verifying_rule_ids or None,
+            enabled_rule_ids=context.enabled_rule_ids,
+        )
         duration_ms = int((perf_counter() - started) * 1000)
 
         logger.info(

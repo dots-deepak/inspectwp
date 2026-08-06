@@ -26,6 +26,7 @@ from app.db.redis import close_redis
 from app.db.session import dispose_engine
 from app.exceptions import register_exception_handlers
 from app.middleware import (
+    RateLimitMiddleware,
     RequestIDMiddleware,
     RequestLoggingMiddleware,
     SecurityHeadersMiddleware,
@@ -113,6 +114,11 @@ def _setup_middleware(app: FastAPI, settings: Settings) -> None:
     present.
     """
     app.add_middleware(SecurityHeadersMiddleware)
+    # Inside CORS and outside the handler. INSIDE CORS so a 429 carries the CORS
+    # headers a browser needs to read it — a refusal the browser cannot parse is
+    # indistinguishable from a network failure. OUTSIDE the handler so a refused
+    # request costs no database work, which is the point of refusing it.
+    app.add_middleware(RateLimitMiddleware)
 
     # Exact-match origins from configuration. No wildcard — settings rejects
     # one at startup, and it cannot be combined with credentials anyway
@@ -125,7 +131,17 @@ def _setup_middleware(app: FastAPI, settings: Settings) -> None:
         allow_credentials=True,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
-        expose_headers=["X-Request-ID", "Retry-After"],
+        # RATE_LIMITING.md §10.1: all four rate-limit headers are exposed, "so
+        # browser clients can read them". A limit a client cannot see is a limit it
+        # cannot pace itself against.
+        expose_headers=[
+            "X-Request-ID",
+            "Retry-After",
+            "X-RateLimit-Limit",
+            "X-RateLimit-Remaining",
+            "X-RateLimit-Reset",
+            "X-RateLimit-Bucket",
+        ],
         max_age=600,
     )
 

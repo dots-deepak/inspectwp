@@ -12,7 +12,7 @@ import { profile as profileApi } from '@/services/api/resources'
 import { queryKeys } from '@/services/api/queryKeys'
 import { DENSITY, usePreferences, type Density } from '@/store/preferences-context'
 import { cn } from '@/lib/utils'
-import type { Profile } from '@/types/api'
+import type { ProfilePatch } from '@/types/api'
 
 /**
  * Settings — appearance and accessibility, docs/05_FRONTEND/SETTINGS_PAGE.md, THEMING.md §7.
@@ -42,7 +42,7 @@ export default function SettingsPage() {
   useEffect(() => setMounted(true), [])
 
   const save = useMutation({
-    mutationFn: (patch: Partial<Profile>) => profileApi.update(patch),
+    mutationFn: (patch: ProfilePatch) => profileApi.update(patch),
     onSuccess: (updated) => {
       queryClient.setQueryData(queryKeys.profile.detail, updated)
       setFailed(false)
@@ -52,8 +52,10 @@ export default function SettingsPage() {
     onError: () => setFailed(true),
   })
 
-  const update = (patch: Partial<Profile>) => {
-    preferences.apply({ ...patch } as Profile)
+  // Local first, then the request. The interface responds on click; a failed
+  // save reports itself rather than silently reverting, so the same click retries.
+  const update = (patch: ProfilePatch) => {
+    preferences.applyPatch(patch)
     save.mutate(patch)
   }
 
@@ -105,7 +107,7 @@ export default function SettingsPage() {
                   active={mounted && theme === option.value}
                   onClick={() => {
                     setTheme(option.value)
-                    update({ theme: option.value })
+                    update({ appearance: { theme: option.value } })
                   }}
                 >
                   <option.icon className="size-3.5" aria-hidden="true" />
@@ -131,7 +133,7 @@ export default function SettingsPage() {
                 <Choice
                   key={option}
                   active={preferences.density === option}
-                  onClick={() => update({ table_density: option })}
+                  onClick={() => update({ appearance: { table_density: option } })}
                 >
                   {option[0]?.toUpperCase()}
                   {option.slice(1)}
@@ -160,13 +162,13 @@ export default function SettingsPage() {
               label="High contrast"
               description="Strengthens borders and secondary text. Severity hues are unchanged, because raising their saturation would make the five levels harder to tell apart."
               checked={preferences.highContrast}
-              onChange={(value) => update({ high_contrast: value })}
+              onChange={(value) => update({ accessibility: { high_contrast: value } })}
             />
             <Toggle
               label="Reduce motion"
               description="Removes transitions. The scan progress spinner keeps moving, because a frozen spinner reads as a hung application."
               checked={preferences.reducedMotion}
-              onChange={(value) => update({ reduced_motion: value })}
+              onChange={(value) => update({ accessibility: { reduced_motion: value } })}
             />
 
             <div className="flex flex-col gap-1.5">
@@ -185,7 +187,7 @@ export default function SettingsPage() {
                   max={1.375}
                   step={0.125}
                   value={preferences.fontScale}
-                  onChange={(event) => update({ font_scale: Number(event.target.value) })}
+                  onChange={(event) => update({ accessibility: { font_scale: Number(event.target.value) } })}
                   className="h-1.5 flex-1 accent-primary"
                   aria-valuetext={`${Math.round(preferences.fontScale * 100)} percent`}
                 />

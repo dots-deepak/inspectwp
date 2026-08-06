@@ -1,15 +1,15 @@
 'use client'
 
 import { useSearchParams } from 'next/navigation'
-import { useMemo, useState } from 'react'
+import { Suspense, useMemo, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { Search, ShieldCheck, X } from 'lucide-react'
+import { ChevronDown, Search, ShieldCheck, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
-import { SkeletonList } from '@/components/ui/skeleton'
+import { SkeletonCard, SkeletonList, SkeletonRegion } from '@/components/ui/skeleton'
 import { FindingCard, FindingList } from '@/components/security/finding-card'
 import { SeverityBadge } from '@/components/security/severity-badge'
 import { PageHeader } from '@/layouts/app-shell'
@@ -48,7 +48,7 @@ import type { Finding } from '@/types/api'
 
 type Grouping = 'none' | 'severity' | 'category'
 
-export default function FindingsPage() {
+function FindingsPageContent() {
   const params = useSearchParams()
 
   // The URL is the source of truth for filters, so a filtered view is shareable and survives a
@@ -84,6 +84,25 @@ export default function FindingsPage() {
   })
 
   const rows = query.data?.pages.flatMap((page) => page.data) ?? []
+
+  /**
+   * How many findings each category holds, from what has been LOADED.
+   *
+   * NOT A TOTAL, AND THE DISTINCTION MATTERS. The list is cursor-paginated, so a
+   * count here describes the pages fetched so far rather than the whole result
+   * set. Presenting it as a total would be the same error as reporting an unprobed
+   * path as absent — a number that looks authoritative and is not.
+   *
+   * It is still worth showing: it tells a user which categories are worth opening,
+   * which is what a filter bar is for.
+   */
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const finding of rows) {
+      counts.set(finding.category, (counts.get(finding.category) ?? 0) + 1)
+    }
+    return counts
+  }, [rows])
   const filtered = severityGte || category || !openOnly || search.trim().length >= 2
 
   return (
@@ -173,14 +192,24 @@ export default function FindingsPage() {
                 onClick={() => setCategory(null)}
                 label="All"
               />
-              {CATEGORY_ORDER.map((value) => (
-                <FilterChip
-                  key={value}
-                  active={category === value}
-                  onClick={() => setCategory(category === value ? null : value)}
-                  label={categoryLabel(value)}
-                />
-              ))}
+              {CATEGORY_ORDER.map((value) => {
+                const count = categoryCounts.get(value) ?? 0
+                // A CATEGORY WITH NOTHING IN IT IS HIDDEN, NOT SHOWN AS ZERO —
+                // unless it is the one currently selected, which must stay
+                // visible so the user can see what they filtered to and undo it.
+                //
+                // Nine permanently-empty chips would teach a reader that the bar
+                // is decoration. Hiding them makes the bar describe THIS scan.
+                if (count === 0 && category !== value) return null
+                return (
+                  <FilterChip
+                    key={value}
+                    active={category === value}
+                    onClick={() => setCategory(category === value ? null : value)}
+                    label={`${categoryLabel(value)} ${count}`}
+                  />
+                )
+              })}
             </FilterGroup>
 
             {filtered ? (
@@ -295,7 +324,6 @@ function GroupedFindings({ rows, grouping }: { rows: Finding[]; grouping: Groupi
     bucket.push(finding)
     groups.set(key, bucket)
   }
-
   const ordered = [...groups.entries()].sort(([a], [b]) =>
     grouping === 'severity'
       ? severityVariant(a).rank - severityVariant(b).rank
@@ -304,29 +332,108 @@ function GroupedFindings({ rows, grouping }: { rows: Finding[]; grouping: Groupi
   )
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-3">
       {ordered.map(([key, group]) => (
-        <section key={key} aria-labelledby={`group-${key}`}>
-          <div className="mb-2 flex items-center gap-2">
-            <h2 id={`group-${key}`} className="text-xs font-medium uppercase tracking-wide">
-              {grouping === 'severity' ? (
-                <SeverityBadge severity={key} size="sm" />
-              ) : (
-                <span className="text-muted-foreground">{categoryLabel(key)}</span>
-              )}
-            </h2>
-            <Badge variant="outline" size="sm">
-              {group.length}
-            </Badge>
-          </div>
-          <FindingList label={`${key} findings`}>
-            {group.map((finding) => (
-              <FindingCard key={finding.finding_id} finding={finding} showWebsite />
-            ))}
-          </FindingList>
-        </section>
+        <FindingGroup key={key} groupKey={key} grouping={grouping} findings={group} />
       ))}
     </div>
+  )
+}
+
+/**
+ * One collapsible group of findings.
+ *
+ * WHY IT COLLAPSES. A scan of a real site produces sixty findings across eight
+ * categories, and an always-open list means scrolling past forty Info entries to
+ * reach the two that matter. Collapsing turns the page into a summary a reader
+ * can scan in one screen, then open the part they intend to work on.
+ *
+ * WHAT STAYS VISIBLE WHEN CLOSED IS THE POINT. A collapsed header still carries
+ * the category, the count, and the worst severity inside it — so closing a group
+ * hides the detail without hiding the fact that something serious is in there.
+ * A collapsed section that showed only a name would make an unopened group
+ * indistinguishable from an empty one.
+ *
+ * DEFAULT OPEN, WITH ONE EXCEPTION. A user arriving at a filtered list wants to
+ * see it, so groups start expanded — except Info, which is inventory rather than
+ * work. Starting Info closed is what keeps twelve plugin entries from burying two
+ * High findings, and it is one click to open.
+ *
+ * `<details>` RATHER THAN STATE AND A DIV. The element is a disclosure widget
+ * natively: keyboard operation, `aria-expanded`, and find-in-page all work without
+ * anything being wired, and a browser that never runs the JavaScript still opens
+ * it. A hand-rolled version reimplements those and usually forgets the third.
+ */
+function FindingGroup({
+  groupKey,
+  grouping,
+  findings,
+}: {
+  groupKey: string
+  grouping: Grouping
+  findings: Finding[]
+}) {
+  const isSeverityGroup = grouping === 'severity'
+  // The worst severity present, so a closed group still says how bad it is.
+  const worst = findings.reduce(
+    (acc, finding) =>
+      severityVariant(finding.severity).rank < severityVariant(acc).rank
+        ? finding.severity
+        : acc,
+    findings[0]?.severity ?? 'info',
+  )
+  const openByDefault = isSeverityGroup ? groupKey !== 'info' : worst !== 'info'
+
+  return (
+    <details
+      open={openByDefault}
+      className="group rounded-lg border bg-card"
+      // `categoryOrSeverityLabel` names the GROUP-BY chips, not a group key —
+      // using it here labelled every section "Category findings".
+      aria-label={`${isSeverityGroup ? groupKey : categoryLabel(groupKey)} findings`}
+    >
+      <summary
+        className={cn(
+          'flex cursor-pointer list-none items-center gap-3 px-4 py-3',
+          'transition-colors duration-fast hover:bg-accent/40',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'rounded-lg',
+        )}
+      >
+        <ChevronDown
+          className="size-4 shrink-0 text-muted-foreground transition-transform duration-fast group-open:rotate-180"
+          aria-hidden="true"
+        />
+
+        {isSeverityGroup ? (
+          <SeverityBadge severity={groupKey} size="sm" />
+        ) : (
+          <span className="text-sm font-medium">{categoryLabel(groupKey)}</span>
+        )}
+
+        <Badge variant="outline" size="sm">
+          {findings.length}
+        </Badge>
+
+        {/* On a CATEGORY group the worst severity inside is the thing a closed
+          * header must still communicate. On a severity group it would repeat the
+          * badge already shown. */}
+        {!isSeverityGroup && worst !== 'info' ? (
+          <span className="ml-auto flex items-center gap-1.5">
+            <span className="text-2xs text-muted-foreground">worst</span>
+            <SeverityBadge severity={worst} size="sm" />
+          </span>
+        ) : null}
+      </summary>
+
+      <div className="border-t p-3">
+        <FindingList label={`${groupKey} findings`}>
+          {findings.map((finding) => (
+            <FindingCard key={finding.finding_id} finding={finding} showWebsite />
+          ))}
+        </FindingList>
+      </div>
+    </details>
   )
 }
 
@@ -377,4 +484,24 @@ function FilterChip({
 
 function categoryOrSeverityLabel(option: 'severity' | 'category'): string {
   return option === 'severity' ? 'Severity' : 'Category'
+}
+
+/**
+ * `useSearchParams()` FORCES A SUSPENSE BOUNDARY, and its absence is a build failure rather
+ * than a runtime one.
+ *
+ * Next.js cannot know the query string while prerendering, so a client component that reads it
+ * has to be able to suspend. Without this wrapper `next build` fails with "useSearchParams()
+ * should be wrapped in a suspense boundary" — which is easy to mistake for a routing problem
+ * because the page works perfectly in `next dev`.
+ *
+ * The fallback is a skeleton rather than a spinner: the layout is known, so reserving it stops
+ * the page reflowing when the real content arrives.
+ */
+export default function FindingsPage() {
+  return (
+    <Suspense fallback={<SkeletonRegion label="Loading findings" className="flex flex-col gap-4"><SkeletonCard /></SkeletonRegion>}>
+      <FindingsPageContent />
+    </Suspense>
+  )
 }

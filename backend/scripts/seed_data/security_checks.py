@@ -312,7 +312,7 @@ SECURITY_CHECKS: list[dict[str, Any]] = [
         cwe=("CWE-1104",),
     ),
     # ── SSL / TLS ─────────────────────────────────────────────────────
-    _check(
+    _implemented(
         "SSL-001",
         "HTTPS Not Enabled",
         RuleCategory.SSL_TLS,
@@ -377,16 +377,17 @@ SECURITY_CHECKS: list[dict[str, Any]] = [
         confidence=Confidence.MEDIUM,
     ),
     # ── Cookie Security ───────────────────────────────────────────────
-    _check(
+    _implemented(
         "COK-001",
         "Missing Secure Flag",
         RuleCategory.COOKIES,
         Severity.HIGH,
         MODULE_COOKIES,
         owasp=(_A05, _A02),
-        cwe=("CWE-614",),
+        cwe=("CWE-614", "CWE-311"),
+        cvss=6.5,
     ),
-    _check(
+    _implemented(
         "COK-002",
         "Missing HttpOnly Flag",
         RuleCategory.COOKIES,
@@ -395,7 +396,7 @@ SECURITY_CHECKS: list[dict[str, Any]] = [
         owasp=(_A05,),
         cwe=("CWE-1004",),
     ),
-    _check(
+    _implemented(
         "COK-003",
         "Missing SameSite Attribute",
         RuleCategory.COOKIES,
@@ -404,7 +405,7 @@ SECURITY_CHECKS: list[dict[str, Any]] = [
         owasp=(_A05,),
         cwe=("CWE-1275",),
     ),
-    _check(
+    _implemented(
         "COK-004",
         "Weak Cookie Configuration",
         RuleCategory.COOKIES,
@@ -415,7 +416,7 @@ SECURITY_CHECKS: list[dict[str, Any]] = [
         confidence=Confidence.MEDIUM,
     ),
     # ── WordPress ─────────────────────────────────────────────────────
-    _check(
+    _implemented(
         "WP-001",
         "WordPress Detected",
         RuleCategory.WORDPRESS,
@@ -424,7 +425,7 @@ SECURITY_CHECKS: list[dict[str, Any]] = [
         cwe=("CWE-200",),
         description="Informational: identifies the site as WordPress.",
     ),
-    _check(
+    _implemented(
         "WP-002",
         "WordPress Version Exposed",
         RuleCategory.WORDPRESS,
@@ -433,7 +434,7 @@ SECURITY_CHECKS: list[dict[str, Any]] = [
         owasp=(_A05,),
         cwe=("CWE-200",),
     ),
-    _check(
+    _implemented(
         "WP-003",
         "XML-RPC Enabled",
         RuleCategory.WORDPRESS,
@@ -442,7 +443,7 @@ SECURITY_CHECKS: list[dict[str, Any]] = [
         owasp=(_A05,),
         cwe=("CWE-16",),
     ),
-    _check(
+    _implemented(
         "WP-004",
         "REST API User Enumeration",
         RuleCategory.WORDPRESS,
@@ -451,7 +452,7 @@ SECURITY_CHECKS: list[dict[str, Any]] = [
         owasp=(_A01,),
         cwe=("CWE-200",),
     ),
-    _check(
+    _implemented(
         "WP-005",
         "Directory Listing Enabled",
         RuleCategory.WORDPRESS,
@@ -460,7 +461,7 @@ SECURITY_CHECKS: list[dict[str, Any]] = [
         owasp=(_A05,),
         cwe=("CWE-548",),
     ),
-    _check(
+    _implemented(
         "WP-006",
         "Readme File Accessible",
         RuleCategory.WORDPRESS,
@@ -469,7 +470,7 @@ SECURITY_CHECKS: list[dict[str, Any]] = [
         owasp=(_A05,),
         cwe=("CWE-200",),
     ),
-    _check(
+    _implemented(
         "WP-007",
         "License File Accessible",
         RuleCategory.WORDPRESS,
@@ -478,7 +479,7 @@ SECURITY_CHECKS: list[dict[str, Any]] = [
         owasp=(_A05,),
         cwe=("CWE-200",),
     ),
-    _check(
+    _implemented(
         "WP-008",
         "Debug Log Accessible",
         RuleCategory.WORDPRESS,
@@ -487,7 +488,7 @@ SECURITY_CHECKS: list[dict[str, Any]] = [
         owasp=(_A05,),
         cwe=("CWE-532",),
     ),
-    _check(
+    _implemented(
         "WP-009",
         "wp-config Backup Detected",
         RuleCategory.WORDPRESS,
@@ -496,7 +497,7 @@ SECURITY_CHECKS: list[dict[str, Any]] = [
         owasp=(_A05,),
         cwe=("CWE-530",),
     ),
-    _check(
+    _implemented(
         "WP-010",
         "Installation Files Exposed",
         RuleCategory.WORDPRESS,
@@ -1007,7 +1008,24 @@ SECURITY_CHECKS: list[dict[str, Any]] = [
         cwe=("CWE-430", "CWE-16"),
         cvss=3.1,
     ),
+    _implemented(
+        "WP-011",
+        "WordPress Plugins Detected",
+        RuleCategory.WORDPRESS,
+        Severity.INFO,
+        MODULE_WORDPRESS,
+        confidence=Confidence.MEDIUM,
+        owasp=(),
+        cwe=("CWE-200",),
+    ),
+    _implemented(
+        "WP-012",
+        "WordPress Theme Detected",
+        RuleCategory.WORDPRESS,
+        Severity.INFO,
+        MODULE_WORDPRESS,
+        confidence=Confidence.MEDIUM,
+        owasp=(),
+        cwe=("CWE-200",),
+    ),
 ]
-
-
-__all__ = ["SECURITY_CHECKS"]

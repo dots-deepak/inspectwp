@@ -35,6 +35,7 @@ WHY THIS ARCHITECTURE
 from __future__ import annotations
 
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response, status
 
@@ -59,6 +60,14 @@ from app.schemas.auth import (
     RegisterResponse,
     TokenResponse,
 )
+from app.schemas.common import CollectionResponse, Pagination
+from app.schemas.password_reset import (
+    ForgotPasswordRequest,
+    ForgotPasswordResponse,
+    ResetPasswordRequest,
+    ResetPasswordResponse,
+)
+from app.schemas.session import SessionSummary
 from app.services.auth import AuthService, IssuedTokens
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
@@ -378,6 +387,162 @@ async def me(user: ActiveUser, session: SessionDep) -> CurrentUserResponse:
         last_login_at=user.last_login_at,
         profile=ProfileSummary.model_validate(profile) if profile else None,
     )
+
+
+@router.get(
+    "/sessions",
+    response_model=CollectionResponse[SessionSummary],
+    summary="List active sessions",
+)
+async def list_sessions(
+    claims: ClaimsDep,
+    user: ActiveUser,
+    session: SessionDep,
+    response: Response,
+) -> CollectionResponse[SessionSummary]:
+    """§11.3 — where this account is signed in.
+
+    THIS ENDPOINT EXISTS TO BE READ BY A WORRIED USER. §795 lists it under
+    security controls: "`GET /auth/sessions` lets users detect unfamiliar devices."
+    So it returns user agent, IP, first sign-in and last use — the things a person
+    can actually recognise themselves by — and marks which row is the browser they
+    are reading it in.
+
+    `no-store`. The response enumerates a user's devices and IP addresses, which is
+    exactly the sort of thing that should not persist in a disk cache.
+
+    THE PAGINATION ENVELOPE IS PRESENT AND NOT YET USED. §11.3 shows it, and
+    `PAGINATION.md` §364 gives the collection a default sort — but a user has a
+    handful of sessions, so everything fits one page and `has_more` is always false.
+    The envelope is returned anyway so the shape does not change when a cursor is
+    added; a client that ships against a bare array would break then.
+    """
+    sessions = await AuthService(session).list_sessions(
+        user_id=user.id, current_session_id=claims.session_id
+    )
+    _no_store(response)
+    return CollectionResponse[SessionSummary](
+        data=sessions,
+        pagination=Pagination(limit=len(sessions) or 1, has_more=False, next_cursor=None),
+    )
+
+
+@router.delete(
+    "/sessions/{session_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Revoke one session",
+)
+async def revoke_session(
+    session_id: UUID,
+    claims: ClaimsDep,
+    user: ActiveUser,
+    session: SessionDep,
+) -> Response:
+    """§11.4 — sign one device out.
+
+    A `session_id` BELONGING TO ANOTHER USER RETURNS 404. §11.4 is explicit, citing
+    `API_GUIDELINES.md` §13.4: a 403 would confirm the identifier belongs to
+    somebody, making this route a way to test whether a session id is real.
+
+    THE REVOKED DEVICE IS SIGNED OUT IMMEDIATELY, not within one access-token
+    lifetime. Its `sid` is deny-listed alongside its refresh family — see the
+    service method, which explains why this route can do what `logout_all` cannot.
+    A user revoking a session is signing out a device they no longer trust, and
+    "in up to fifteen minutes" is not what the button appears to promise.
+
+    REVOKING THE CURRENT SESSION IS PERMITTED and is equivalent to a logout. The
+    caller's next request fails with an expired session, which is the correct
+    outcome and not an error to prevent.
+    """
+    await AuthService(session).revoke_session(
+        user_id=user.id,
+        session_id=session_id,
+        current_session_id=claims.session_id,
+        access_expires_at=claims.expires_at,
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ── Password reset — §9 ───────────────────────────────────────────────
+
+
+@router.post(
+    "/password/forgot",
+    response_model=ForgotPasswordResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Request a password reset",
+)
+async def forgot_password(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    session: SessionDep,
+    response: Response,
+) -> ForgotPasswordResponse:
+    """§9.1 — always 202, always the same body.
+
+    THE RESPONSE DOES NOT DEPEND ON WHETHER THE ACCOUNT EXISTS, and the handler is
+    written so that it CANNOT. The service returns `None` in every case, so there is
+    no value here to branch on — which is stronger than remembering not to branch.
+
+    §9.1: "Registration requires an honest answer to be usable; reset does not, and
+    an unauthenticated existence oracle here would let an attacker validate a
+    harvested address list."
+
+    `202 Accepted` RATHER THAN `200 OK`, because the work is not finished when the
+    response is sent: a mail is meant to be dispatched afterwards. The status says
+    "understood, in progress" — which is honest even now, when what happens
+    afterwards is a log line rather than an email.
+
+    NO RATE LIMIT IS APPLIED, AND THAT IS A GAP. `RATE_LIMITING.md` scopes this
+    endpoint by IP; nothing in this codebase implements it yet. Until it does, this
+    route will accept an unbounded stream of requests for arbitrary addresses.
+    Recorded in `ROADMAP.md`.
+    """
+    await AuthService(session).request_password_reset(
+        email=payload.email,
+        ip_address=client_ip(request),
+    )
+    # No caching: the body is constant, but a cached 202 for one address served to
+    # another would be a confusing lie, and there is nothing to gain by storing it.
+    _no_store(response)
+    return ForgotPasswordResponse()
+
+
+@router.post(
+    "/password/reset",
+    response_model=ResetPasswordResponse,
+    summary="Complete a password reset",
+)
+async def reset_password(
+    payload: ResetPasswordRequest,
+    request: Request,
+    session: SessionDep,
+    response: Response,
+) -> ResetPasswordResponse:
+    """§9.2 — set the password and end every session.
+
+    NO TOKENS ARE ISSUED HERE, unlike `POST /users/me/password`. §9.3 requires the
+    reset to "terminate all existing access", and handing the caller a fresh session
+    would exempt exactly one participant from that — possibly the attacker, since
+    this flow exists for the case where the account may already be compromised. The
+    user signs in with the password they just chose, which also proves they retained
+    it.
+
+    THE TOKEN IS CONSUMED EVEN IF THE NEW PASSWORD IS REJECTED. See the service
+    method: a token that survives its own use is not single-use, and an attacker
+    holding one would otherwise get unlimited attempts at a password the policy
+    accepts.
+    """
+    await AuthService(session).complete_password_reset(
+        token=payload.token.get_secret_value(),
+        new_password=payload.new_password.get_secret_value(),
+        ip_address=client_ip(request),
+    )
+    _no_store(response)
+    # The refresh cookie belonged to a session that no longer exists. Clearing it
+    # means the browser stops presenting a dead credential on every /auth call.
+    _clear_refresh_cookie(response, get_settings())
+    return ResetPasswordResponse()
 
 
 __all__ = ["REFRESH_COOKIE_NAME", "REFRESH_COOKIE_PATH", "router"]

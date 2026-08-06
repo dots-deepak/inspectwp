@@ -10,6 +10,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/ui/password-input'
 import { isApiError, messageFor } from '@/services/api/errors'
 import { useAuth } from '@/store/auth-context'
 
@@ -106,10 +107,9 @@ export default function LoginPage() {
 
           <Field label="Password" error={errors.password?.message} required>
             {(field) => (
-              <Input
+              <PasswordInput
                 {...field}
                 {...register('password')}
-                type="password"
                 autoComplete="current-password"
               />
             )}

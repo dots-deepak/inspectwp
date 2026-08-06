@@ -155,6 +155,28 @@ class KnowledgeBase(Base, UUIDMixin, TimestampMixin, AuditedMixin):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     author: Mapped[str | None] = mapped_column(String(150), nullable=True)
 
+    # ── Publishing metadata (`../04_API/knowledge_base.md` §10.3, §10.4) ──
+    #
+    # WHY `change_summary` EARNS A COLUMN. §559: a reader on a superseded version needs
+    # to know "whether the newer version is a wording improvement or a substantive
+    # change to the remediation — the difference between ignoring it and acting on it".
+    # Until these existed, `GET /knowledge-base/{kb_id}/versions` published `null`.
+    change_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    change_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # §717 — required at publish, and required to DIFFER from the publisher: "Security
+    # guidance is exactly the kind of content where a second reader catches an error
+    # that would otherwise reach every customer, and requiring a distinct reviewer
+    # enforces that rather than trusting it." A rule checked and not recorded is a
+    # comment, not a control.
+    reviewed_by: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+    # §10.4. Nullable because this column IS the answer to "has this been deprecated" —
+    # a default would erase the distinction it exists to carry.
+    deprecated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     # ── Relationships ─────────────────────────────────────────────────
     security_check: Mapped[SecurityCheck] = relationship(
         back_populates="knowledge_base_entries", lazy="raise"

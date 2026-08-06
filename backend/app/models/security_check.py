@@ -112,6 +112,14 @@ class SecurityCheck(Base, UUIDMixin, TimestampMixin, AuditedMixin, ActiveFlagMix
     # representable in binary floating point, and a severity threshold
     # comparison that is off by 1e-16 is a real defect.
     cvss_base_score: Mapped[float | None] = mapped_column(Numeric(3, 1), nullable=True)
+    # `../04_API/knowledge_base.md` §129 publishes the vector alongside the score.
+    # Stored rather than derived: nothing in the code can reconstruct the metric
+    # choices a human made when assigning it.
+    cvss_vector: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # §132 — the CWE's official title. `cwe_ids` holds the identifiers; this holds
+    # the name of the primary one, because a client showing "CWE-693" without
+    # "Protection Mechanism Failure" has shown the user nothing.
+    cwe_name: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
     # ── Scanner (§4) ──────────────────────────────────────────────────
     # §8: "Every rule belongs to one scanner module."
@@ -128,6 +136,16 @@ class SecurityCheck(Base, UUIDMixin, TimestampMixin, AuditedMixin, ActiveFlagMix
     # ── References (§4) ───────────────────────────────────────────────
     documentation_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     internal_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # ── Rule-set lifecycle (`../04_API/knowledge_base.md` §137–138) ────
+    # Which rule-set release introduced and retired the check.
+    #
+    # `introduced_in_version` IS NULLABLE THOUGH §5.1 MARKS IT REQUIRED. The 65
+    # rules already in the catalog were introduced by releases nobody recorded,
+    # and a fabricated version is not correctable later — nothing would
+    # distinguish it from a real one. Null says "unknown", which is true.
+    introduced_in_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    deprecated_in_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     # NOTE: there is deliberately NO `knowledge_base_id` column here.
     # security_checks.md §4 lists one under References, but relationships.md

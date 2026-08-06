@@ -11,10 +11,11 @@ those columns exist, which is the enforcement.
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, Index, Integer, String, text
+from sqlalchemy import ForeignKey, Index, Numeric, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -57,6 +58,11 @@ class Profile(Base, UUIDMixin, TimestampMixin):
     last_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    # `../04_API/profile.md` §128: reports carry a "prepared by" attribution, and
+    # Phase 2 white-label reporting needs both. Collected once here rather than
+    # asked for at every report generation.
+    job_title: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    company_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
 
     # ── Localization (§4) ─────────────────────────────────────────────
     # §6: must be a valid IANA time zone, e.g. `Asia/Kolkata`. Stored as text
@@ -73,6 +79,15 @@ class Profile(Base, UUIDMixin, TimestampMixin):
     )
     time_format: Mapped[str] = mapped_column(
         String(8), nullable=False, default="24h", server_default="24h"
+    )
+    # `../04_API/profile.md` §138 — enum `monday` | `sunday`, default `monday`.
+    # Specified by the API document and absent from this table's own document,
+    # which is why it arrived in a later migration than its neighbours. It is
+    # stored rather than derived because §269 promises the field is always
+    # present, and a preference the API accepts and then discards is worse than
+    # one it refuses outright.
+    first_day_of_week: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="monday", server_default="monday"
     )
 
     # ── Appearance (§4) ───────────────────────────────────────────────
@@ -112,6 +127,18 @@ class Profile(Base, UUIDMixin, TimestampMixin):
         default=ReportFormat.HTML,
         server_default=ReportFormat.HTML.value,
     )
+    # `../04_API/profile.md` §153, §155. Stored as text for the reason given in
+    # the migration: every small preference vocabulary in this table is text, so
+    # adding a fourth scan view is a one-line change rather than a migration.
+    preferred_scan_view: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="grouped_by_severity",
+        server_default="grouped_by_severity",
+    )
+    default_report_type: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="technical", server_default="technical"
+    )
 
     # ── Notification preferences (§4) ─────────────────────────────────
     # Separate boolean columns rather than a JSONB blob. DATABASE_SCHEMA.md
@@ -134,6 +161,18 @@ class Profile(Base, UUIDMixin, TimestampMixin):
     monthly_summary: Mapped[bool] = mapped_column(
         nullable=False, default=False, server_default=text("false")
     )
+    # `../04_API/profile.md` §167–168, §172. A failed scan and a Critical finding
+    # default ON — they are the reason the product was bought. `product_updates`
+    # defaults OFF because §180 requires marketing email to be opt-in.
+    scan_failure: Mapped[bool] = mapped_column(
+        nullable=False, default=True, server_default=text("true")
+    )
+    critical_findings: Mapped[bool] = mapped_column(
+        nullable=False, default=True, server_default=text("true")
+    )
+    product_updates: Mapped[bool] = mapped_column(
+        nullable=False, default=False, server_default=text("false")
+    )
 
     # ── Accessibility (§4) ────────────────────────────────────────────
     # Persisted per-user rather than left to the browser, so the preference
@@ -144,8 +183,16 @@ class Profile(Base, UUIDMixin, TimestampMixin):
     reduced_motion: Mapped[bool] = mapped_column(
         nullable=False, default=False, server_default=text("false")
     )
-    font_scale: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=100, server_default=text("100")
+    # `../04_API/profile.md` §201: "0.875–1.5, in steps of 0.125". THREE OF THOSE
+    # SIX STEPS ARE NOT WHOLE PERCENTAGES, which is why this is Numeric and not the
+    # Integer percent it started as — 0.875 stored as an integer percent rounds to
+    # 88 and reads back as 0.88, a value the contract does not permit. Numeric
+    # holds the wire value verbatim, so no conversion exists to get wrong.
+    font_scale: Mapped[Decimal] = mapped_column(
+        Numeric(precision=4, scale=3),
+        nullable=False,
+        default=Decimal("1.000"),
+        server_default=text("1.000"),
     )
 
     # ── Relationships ─────────────────────────────────────────────────

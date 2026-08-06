@@ -115,6 +115,21 @@ class ScanContext:
     verifying_rule_ids: tuple[str, ...] = ()
     source_scan_id: UUID | None = None
 
+    #: The rules the CATALOG says may execute, from `security_checks`.
+    #:
+    #: WHY THE DATABASE HAS A SAY AT ALL. The registry decides what a rule IS —
+    #: its detector, its severity, its category — and that belongs in code. But
+    #: `knowledge_base.md` §10.1 gives an administrator a switch: "Disabling a rule
+    #: takes effect on subsequent scans." Without this field that sentence was
+    #: false. `PATCH /admin/security-checks/{rule_id}` wrote to a column nothing
+    #: read, so an administrator disabling a rule with a false-positive problem got
+    #: `200 OK`, watched the catalog change, and the rule kept firing on every scan.
+    #:
+    #: `None` MEANS NO CATALOG FILTER, which is what a test with no database gets.
+    #: An empty frozenset means the catalog enabled nothing and is honoured as such
+    #: — the two must not collapse, or a failed lookup would silently run everything.
+    enabled_rule_ids: frozenset[str] | None = None
+
     started_at: datetime | None = None
 
     #: Free-form values a module may pass to a LATER module in the same scan.

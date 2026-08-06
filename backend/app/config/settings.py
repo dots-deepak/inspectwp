@@ -127,6 +127,36 @@ class Settings(BaseSettings):
     # attacker-supplied headers — docs/08_SECURITY/API_SECURITY.md §12.4.
     TRUSTED_PROXIES: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
+    # ── Email ─────────────────────────────────────────────────────────
+    #
+    # SMTP RATHER THAN A PROVIDER SDK. `SECRETS_MANAGEMENT.md` §4.2 names
+    # `SMTP_PASSWORD` as the transactional-email secret, so SMTP is the documented
+    # transport — and every provider worth using (SES, SendGrid, Postmark, Resend)
+    # speaks it. Choosing one of their SDKs would add a dependency, a second auth
+    # scheme, and a migration the day the contract changes; choosing SMTP makes the
+    # provider a configuration value.
+    #
+    # DISABLED BY DEFAULT. An unconfigured deployment must not attempt to send —
+    # a half-configured mailer that raises on every password reset is worse than
+    # one that plainly is not sending, because the first looks like an outage.
+    EMAIL_ENABLED: bool = False
+    SMTP_HOST: str = "localhost"
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str | None = None
+    SMTP_PASSWORD: SecretStr | None = None
+    #: STARTTLS on the standard submission port. Turned off only for a local
+    #: catcher such as MailHog, which speaks plain SMTP on 1025.
+    SMTP_USE_TLS: bool = True
+    SMTP_TIMEOUT_SECONDS: int = 15
+
+    EMAIL_FROM: str = "noreply@inspectwp.com"
+    EMAIL_FROM_NAME: str = "InspectWP"
+
+    #: Where the links in emails point. NOT derived from the request — a
+    #: password-reset link built from a caller-supplied `Host` header is a
+    #: redirect to an attacker's site carrying a live credential.
+    FRONTEND_BASE_URL: str = "http://localhost:3000"
+
     # ── Datastores ────────────────────────────────────────────────────
     DATABASE_URL: PostgresDsn
 

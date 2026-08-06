@@ -50,6 +50,18 @@ class ErrorCode(StrEnum):
     PAYLOAD_TOO_LARGE = "payload_too_large"
     METHOD_NOT_ALLOWED = "method_not_allowed"
     RESOURCE_NOT_FOUND = "resource_not_found"
+    # docs/04_API/knowledge_base.md §8.6. Four distinct 404 codes rather than one,
+    # because each tells a client something different to do: retry with a known
+    # identifier, retry with a known version, or stop asking because the article
+    # is unpublished and will not become available by retrying.
+    #
+    # `knowledge_base_not_published` IS A 404 AND NOT A 403. §596: "A draft
+    # article's existence is not information a public caller should receive —
+    # publishing state is internal editorial workflow."
+    KNOWLEDGE_BASE_NOT_FOUND = "knowledge_base_not_found"
+    KNOWLEDGE_BASE_VERSION_NOT_FOUND = "knowledge_base_version_not_found"
+    KNOWLEDGE_BASE_NOT_PUBLISHED = "knowledge_base_not_published"
+    SECURITY_CHECK_NOT_FOUND = "security_check_not_found"
 
     # Authentication and authorization — docs/04_API/AUTHENTICATION.md §16.
     #
@@ -67,6 +79,11 @@ class ErrorCode(StrEnum):
     INVALID_CREDENTIALS = "invalid_credentials"
     ACCOUNT_SUSPENDED = "account_suspended"
     ACCOUNT_INACTIVE = "account_inactive"
+    # docs/04_API/RATE_LIMITING.md §10.2. DISTINCT FROM `too_many_attempts`, which
+    # §6.3 reserves for a credential lockout: one says "you are sending requests too
+    # fast", the other says "this account is locked". A client retries the first and
+    # must not retry the second.
+    RATE_LIMIT_EXCEEDED = "rate_limit_exceeded"
     TOO_MANY_ATTEMPTS = "too_many_attempts"
     EMAIL_ALREADY_REGISTERED = "email_already_registered"
     EMAIL_NOT_VERIFIED = "email_not_verified"

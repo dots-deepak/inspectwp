@@ -231,6 +231,47 @@ class BaseRule(ABC):
     #: bump or a shortened `max-age` is exactly what a comparison should surface.
     volatile_evidence: ClassVar[bool] = False
 
+    # ── Published catalog metadata ─────────────────────────────────────
+    #
+    # `../../../docs/04_API/knowledge_base.md` §5.1 publishes these three on
+    # `GET /security-checks`. They live on the RULE CLASS rather than in the
+    # `security_checks` table, and §5.4 is the reason: they describe what the rule
+    # DOES, and a column describing behaviour can disagree with the behaviour.
+    #
+    # §188: `supports_verification` "tells a client whether POST
+    # /findings/{id}/verify will work for findings from this rule. Without it, the
+    # frontend cannot decide whether to show a Verify button" — so a stale column
+    # here is a button that 404s, which §10.5 of `findings.md` exists to avoid.
+
+    #: §125 — `deterministic` | `heuristic` | `fingerprint`.
+    #:
+    #: NOT THE SAME FIELD AS `default_confidence`, which is `high`/`medium`/`low`.
+    #: This says HOW the rule decides; that says how sure it is about the answer.
+    #: A rule that reads a header and compares it to a required value is
+    #: deterministic and High confidence; a rule that infers a platform from a
+    #: pattern is heuristic and could be either.
+    #:
+    #: `deterministic` BY DEFAULT because that is what every rule in the current
+    #: catalog is: all 65 inspect a value that was actually observed in a response,
+    #: which is also what `PASSIVE_SCANNING.md` requires and what makes
+    #: "Confidence: High — only when directly observed. Never infer" achievable.
+    #: A heuristic rule must say so explicitly, which is the right direction for
+    #: the default to fail in.
+    confidence_strategy: ClassVar[str] = "deterministic"
+
+    #: §5.1, §188 — whether a finding from this rule can be re-checked on its own.
+    #:
+    #: TRUE BY DEFAULT because a passive rule is a pure function of a fetched
+    #: response: fetch again, evaluate again. A rule for which that does NOT hold —
+    #: one whose result depends on state the scanner cannot re-observe in
+    #: isolation — has to opt out, and there are none today.
+    supports_verification: ClassVar[bool] = True
+
+    #: §5.1, §190 — the evidence shape, "so an evidence renderer can be selected
+    #: before the evidence is fetched". `None` means the rule has not declared one
+    #: and the client should fall back to a generic renderer rather than guess.
+    evidence_type: ClassVar[str | None] = None
+
     # ── Declared preconditions ────────────────────────────────────────
     #
     # See the module docstring: declared, so the engine applies them and a rule

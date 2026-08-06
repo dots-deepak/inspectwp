@@ -234,4 +234,22 @@ async def _reset_redis_between_tests():
         await clear_denylist()
 
     with contextlib.suppress(Exception):
+        # RATE-LIMIT COUNTERS MUST GO TOO, and this is not a nicety.
+        #
+        # Every request from `TestClient` resolves to the same principal — one
+        # process, one IP, no proxy header — so the `auth` bucket's twenty per
+        # fifteen minutes would be exhausted by the twenty-first login ANYWHERE in
+        # the suite, and every test after it would fail with a 429 that had nothing
+        # to do with what it was testing.
+        #
+        # Redis is not rolled back by the database transaction, so nothing else
+        # clears these.
+        from app.db.redis import get_redis
+
+        redis = get_redis()
+        for pattern in ("rl:*", "auth:*"):
+            async for key in redis.scan_iter(match=pattern, count=500):
+                await redis.delete(key)
+
+    with contextlib.suppress(Exception):
         await close_redis()

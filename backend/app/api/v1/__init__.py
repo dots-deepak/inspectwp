@@ -13,15 +13,20 @@ features excluded from this step.
 from fastapi import APIRouter
 
 from app.api.v1 import (
+    admin,
     auth,
+    catalog,
     comparison,
     findings,
     health,
     health_database,
+    knowledge_base,
+    profile,
     projects,
     scans,
     scores,
     system,
+    users,
     verification,
     websites,
 )
@@ -32,6 +37,45 @@ router = APIRouter()
 # `/auth/logout`, `/auth/logout-all`, and `/auth/me`, which declare their own
 # dependency. §14 lists the public set.
 router.include_router(auth.router)
+
+# docs/04_API/profile.md. A singleton — `API_GUIDELINES.md` §91: it "always
+# resolves to the authenticated user's profile and takes no identifier", so
+# there is no object reference in any of its paths to authorize against.
+#
+# Registered before `projects.router` for no functional reason — `/profile` and
+# `/profile/reset` overlap nothing — but it keeps the account-scoped singletons
+# next to `/auth` and away from the tenant-scoped collections below.
+router.include_router(profile.router)
+
+# docs/04_API/users.md §7. `/users/me` takes no path parameter — §154: it
+# "resolves from the `sub` claim of the access token rather than from a path
+# parameter. There is no way to request another account through this route, which
+# removes an entire category of authorization bug."
+router.include_router(users.router)
+
+# docs/04_API/users.md §10 and knowledge_base.md §10. EVERY route under /admin
+# requires the administrator role, and NONE of them reads tenant data — §494:
+# administrator capability "does not include reading a customer's projects,
+# websites, findings, or reports". Keeping them in one module is what makes that
+# checkable by reading one file.
+router.include_router(admin.router)
+
+# docs/04_API/knowledge_base.md §6. PUBLIC — no authentication dependency, per §58
+# and `AUTHENTICATION.md` §14. §60: the catalog is "published capability
+# documentation: a prospective customer evaluating InspectWP should be able to see
+# exactly which checks it performs." Safe because §62 guarantees no finding,
+# website or score is reachable through it — the resource has no ownership
+# dimension at all.
+router.include_router(catalog.router)
+
+# docs/04_API/knowledge_base.md §8. Also PUBLIC (§58). §60: the Knowledge Base
+# "is general security guidance, not customer data — what HSTS is and how to enable
+# it on Nginx belongs to the industry, not to one tenant."
+#
+# Draft and review articles are invisible, enforced in the SERVICE rather than here
+# so that a future `/findings/{id}/guidance` reusing it cannot omit the filter —
+# which is precisely how unreviewed remediation advice would reach a customer (§68).
+router.include_router(knowledge_base.router)
 
 # Step 6 — docs/04_API/projects.md. Every route requires authentication;
 # ownership resolves as `projects.owner_id = current_user` (§13.1).

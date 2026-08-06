@@ -258,6 +258,7 @@ class RuleRegistry:
         *,
         categories: Iterable[RuleCategory] | None = None,
         rule_ids: Sequence[str] | None = None,
+        enabled_rule_ids: frozenset[str] | None = None,
     ) -> list[BaseRule]:
         """The rules a scan should run, in §12 order.
 
@@ -287,6 +288,22 @@ class RuleRegistry:
             candidates = self._by_id.values()
 
         runnable = [rule for rule in candidates if self._is_runnable(rule)]
+
+        # THE CATALOG GETS A VETO, AND ONLY A VETO. It can stop a rule the code
+        # says is runnable; it can never make one runnable that the code says is
+        # not. A rule marked `production` in the database with no detector on disk
+        # would otherwise be "enabled" and impossible to execute.
+        #
+        # NOT APPLIED TO A VERIFICATION SCAN. `rule_ids` names the rules attached to
+        # findings the user is re-checking, and a rule disabled since detection must
+        # still be re-runnable — otherwise a user who fixed the issue can never
+        # close it, and the finding stays open forever with no way to resolve it.
+        if enabled_rule_ids is not None and rule_ids is None:
+            excluded = [r.rule_id for r in runnable if r.rule_id not in enabled_rule_ids]
+            if excluded:
+                logger.info("rules_disabled_by_catalog", rule_ids=sorted(excluded))
+            runnable = [r for r in runnable if r.rule_id in enabled_rule_ids]
+
         return sorted(runnable, key=self._sort_key)
 
     @staticmethod

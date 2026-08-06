@@ -2,7 +2,6 @@ import { Globe, Server, ShieldCheck } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
-import { cn } from '@/lib/utils'
 
 /**
  * TechnologyCard — the detected technology stack.

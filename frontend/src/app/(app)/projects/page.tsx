@@ -93,6 +93,7 @@ export default function ProjectsPage() {
                 websiteCount={project.website_count}
                 href={`/projects/${project.project_id}`}
                 score={scoreQueries[index]?.data}
+                loading={scoreQueries[index]?.isPending ?? true}
               />
             </li>
           ))}
@@ -108,12 +109,27 @@ function ProjectCard({
   websiteCount,
   href,
   score,
+  loading,
 }: {
   name: string
   description: string | null
   websiteCount: number
   href: string
   score: ProjectScorePayload | undefined
+  /**
+   * Whether this card's score is still loading.
+   *
+   * WITHOUT IT THE CARD STATED SOMETHING FALSE. The score arrives from a
+   * per-project query that resolves after the list, so `score` is `undefined` for
+   * the first second or two — and the fallbacks below turned that into "Not yet
+   * scanned" and "0 critical". A project with twelve criticals therefore showed
+   * zero, confidently, until its query landed.
+   *
+   * That is the same mistake as reporting an unprobed path as absent: an absence
+   * of data rendered as a measurement of zero. A placeholder says "not known
+   * yet", which is what is true.
+   */
+  loading: boolean
 }) {
   const average = score?.security.average_security_score ?? null
   const critical = score?.findings.critical ?? 0
@@ -142,13 +158,17 @@ function ProjectCard({
       </div>
 
       {/* The four figures. Neutral throughout — a score is not a severity. */}
-      <dl className="grid grid-cols-2 gap-4 border-t pt-4 sm:grid-cols-4">
+      <dl
+        className="grid grid-cols-2 gap-4 border-t pt-4 sm:grid-cols-4"
+        aria-busy={loading || undefined}
+      >
         <Metric label="Websites" value={formatCount(websiteCount)} icon={Globe} />
         <Metric
           label="Average score"
           value={average === null ? NOT_SCANNED : String(average)}
           muted={average === null}
           hint={average !== null ? 'Unweighted' : undefined}
+          loading={loading}
         />
         <Metric
           label="Critical"
@@ -156,11 +176,14 @@ function ProjectCard({
           // The number is neutral; what carries risk is the severity badge, and a count of
           // zero must not be styled as a success.
           muted={critical === 0}
+          loading={loading}
         />
-        <Metric label="High" value={formatCount(high)} muted={high === 0} />
+        <Metric label="High" value={formatCount(high)} muted={high === 0} loading={loading} />
       </dl>
 
-      {score?.security.risk_level ? (
+      {loading ? (
+        <div className="mt-auto h-5 w-24 animate-pulse rounded-full bg-muted" aria-hidden="true" />
+      ) : score?.security.risk_level ? (
         <div className="mt-auto flex items-center gap-2">
           <RiskBadge riskLevel={score.security.risk_level} size="sm" />
           {score.websites.never_scanned > 0 ? (
@@ -180,28 +203,48 @@ function Metric({
   icon: Icon,
   muted,
   hint,
+  loading,
 }: {
   label: string
   value: string
   icon?: typeof Globe
   muted?: boolean
   hint?: string
+  loading?: boolean
 }) {
   return (
     <div>
+      {/* The LABEL is rendered while loading and the VALUE is not. A label is a
+       * property of the card; a value is a measurement, and there is no
+       * measurement yet. Keeping the label also stops the grid reflowing when the
+       * numbers arrive. */}
       <dt className="flex items-center gap-1 text-2xs uppercase tracking-wide text-muted-foreground">
         {Icon ? <Icon className="size-3" aria-hidden="true" /> : null}
         {label}
       </dt>
-      <dd
-        className={cn(
-          'tabular mt-1 text-lg font-semibold leading-none',
-          muted && 'text-sm font-normal text-muted-foreground',
-        )}
-      >
-        {value}
-      </dd>
-      {hint ? <p className="mt-0.5 text-2xs text-muted-foreground">{hint}</p> : null}
+      {loading ? (
+        <dd className="mt-1">
+          {/* Sized to the line it replaces, so nothing moves when the real figure
+           * lands. `aria-hidden` because the region already announces itself as
+           * busy — a screen reader should not read a decorative bar. */}
+          <span
+            className="block h-[1.125rem] w-12 animate-pulse rounded bg-muted"
+            aria-hidden="true"
+          />
+        </dd>
+      ) : (
+        <dd
+          className={cn(
+            'tabular mt-1 text-lg font-semibold leading-none',
+            muted && 'text-sm font-normal text-muted-foreground',
+          )}
+        >
+          {value}
+        </dd>
+      )}
+      {hint && !loading ? (
+        <p className="mt-0.5 text-2xs text-muted-foreground">{hint}</p>
+      ) : null}
     </div>
   )
 }

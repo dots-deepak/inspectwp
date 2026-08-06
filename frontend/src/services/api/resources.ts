@@ -1,4 +1,7 @@
 import type {
+  Article,
+  ArticleSummary,
+  CategorySummary,
   Collection,
   ComparisonPayload,
   CurrentUser,
@@ -6,12 +9,16 @@ import type {
   Finding,
   LoginResponse,
   Profile,
+  ProfilePatch,
+  ProfileResetRequest,
   Project,
   ProjectScorePayload,
   Scan,
   ScanProgress,
   ScorePayload,
+  SecurityCheck,
   VerificationState,
+  VersionCollection,
   Website,
 } from '@/types/api'
 import { api } from './client'
@@ -76,9 +83,26 @@ export const users = {
   me: () => api.get<CurrentUser>('/auth/me'),
 }
 
+/**
+ * `/profile` — docs/04_API/profile.md.
+ *
+ * A SINGLETON WITH NO IDENTIFIER. `API_GUIDELINES.md` §91: it "always resolves to
+ * the authenticated user's profile and takes no identifier", so there is no id to
+ * pass and no other user's profile to reach.
+ *
+ * `update` TAKES A DEEP-PARTIAL, NOT A `Partial<Profile>`. §6.2 merges at the
+ * field level within each supplied group: a group sent with one field filled in
+ * leaves the rest of that group alone. `Partial<Profile>` would have typed a whole
+ * group as required once named, which is the one shape that overwrites data.
+ */
 export const profile = {
   get: () => api.get<Profile>('/profile'),
-  update: (patch: Partial<Profile>) => api.patch<Profile>('/profile', patch),
+
+  update: (patch: ProfilePatch) => api.patch<Profile>('/profile', patch),
+
+  /** §7 — omit `groups` to reset everything except identity (§423). */
+  reset: (groups?: ProfileResetRequest['groups']) =>
+    api.post<Profile>('/profile/reset', groups ? { groups } : {}),
 }
 
 /* ── Projects — docs/04_API/projects.md ────────────────────────────── */
@@ -208,4 +232,43 @@ export const findings = {
 
   forWebsite: (websiteId: string, params?: FindingFilters) =>
     api.get<Collection<Finding>>(`/websites/${websiteId}/findings`, { query: params as never }),
+
+  /**
+   * Mark a finding as a false positive — `findings.md` §9.
+   *
+   * SEPARATE FROM `transition`, because it is not the same act. A status change is an
+   * editorial decision about work; this is a claim that the scanner was wrong, and §9
+   * requires a reason and a note so the claim can be reviewed rather than merely recorded.
+   */
+  disputeFalsePositive: (
+    id: string,
+    input: { reason: string; note: string; apply_to_future_scans?: boolean },
+  ) => api.post<{ finding_id: string; status: string }>(`/findings/${id}/false-positive`, input),
+}
+
+/* ── Catalog and Knowledge Base — docs/04_API/knowledge_base.md ────── */
+
+/**
+ * PUBLIC RESOURCES, AND THE CLIENT TREATS THEM AS SUCH.
+ *
+ * §58 makes both unauthenticated. `anonymous: true` matters for more than politeness: without
+ * it, a signed-out visitor reading the catalog would trigger a token refresh, fail it, and be
+ * bounced to the login page — turning published capability documentation into a gated feature.
+ */
+export const catalog = {
+  checks: () => api.get<SecurityCheck[]>('/security-checks', { anonymous: true }),
+  check: (ruleId: string) =>
+    api.get<SecurityCheck>(`/security-checks/${ruleId}`, { anonymous: true }),
+  categories: () =>
+    api.get<{ data: CategorySummary[] }>('/security-checks/categories', { anonymous: true }),
+}
+
+export const knowledgeBase = {
+  list: () => api.get<ArticleSummary[]>('/knowledge-base', { anonymous: true }),
+  get: (kbId: string) => api.get<Article>(`/knowledge-base/${kbId}`, { anonymous: true }),
+  versions: (kbId: string) =>
+    api.get<VersionCollection>(`/knowledge-base/${kbId}/versions`, { anonymous: true }),
+  /** §8.2 — a pinned version, so a finding can cite the guidance it was detected against. */
+  version: (kbId: string, version: string) =>
+    api.get<Article>(`/knowledge-base/${kbId}/versions/${version}`, { anonymous: true }),
 }

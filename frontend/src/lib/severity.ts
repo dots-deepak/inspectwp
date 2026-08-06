@@ -199,27 +199,53 @@ export function isOpenStatus(status: string): boolean {
  * below because both report exposed content.
  */
 export const CATEGORY_LABELS: Record<string, string> = {
+  wordpress: 'WordPress',
   http_security_headers: 'Headers',
   ssl_tls: 'SSL/TLS',
   cookies: 'Cookies',
-  wordpress: 'WordPress',
   information_disclosure: 'Disclosure',
-  files_and_directories: 'Files',
-  dns: 'DNS',
-  server_configuration: 'Server',
+  files_and_directories: 'Files & Directories',
+  server_configuration: 'Hosting & Server',
+  dns: 'DNS Entries',
   security_best_practices: 'Hardening',
 }
 
+/**
+ * CATEGORIES THIS PRODUCT DOES NOT HAVE, AND WHY THEY ARE ABSENT.
+ *
+ * A reference audit tool groups its report into WordPress, Security, GDPR, SEO,
+ * HTML, Content, Performance, Accessibility, Headers, Hosting, DNS and Email.
+ * Several of those have no equivalent here and no tab is offered for them:
+ *
+ *   GDPR, SEO, Performance, Accessibility, HTML, Content
+ *       InspectWP is a passive SECURITY scanner. There is no rule in the catalog
+ *       that produces any of these, so a tab would be permanently empty.
+ *
+ *   Email / Communication
+ *       SPF, DKIM and DMARC are checked, and they live under DNS Entries —
+ *       because that is where the records are and where the fix is made.
+ *
+ *   Security
+ *       Every category here is a security category. A tab named "Security"
+ *       alongside them would imply the others are not.
+ *
+ * An empty tab is worse than a missing one: it advertises coverage the scanner
+ * does not have, which is the same failure as marking a rule production with no
+ * detector behind it.
+ */
+
 /** Display order, matching the brief's dashboard list. */
 export const CATEGORY_ORDER = [
+  // WordPress leads. It is what this product is for, and a reader scanning the
+  // bar should meet it before Headers.
+  'wordpress',
   'http_security_headers',
   'ssl_tls',
-  'wordpress',
   'cookies',
-  'server_configuration',
-  'dns',
   'information_disclosure',
   'files_and_directories',
+  'server_configuration',
+  'dns',
   'security_best_practices',
 ] as const
 

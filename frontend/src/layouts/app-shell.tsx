@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import Link, { useLinkStatus } from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import {
@@ -8,6 +8,7 @@ import {
   FolderOpen,
   Globe,
   LayoutDashboard,
+  Loader2,
   Menu,
   Moon,
   ScanSearch,
@@ -15,6 +16,7 @@ import {
   ShieldAlert,
   Sun,
 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -166,7 +168,7 @@ function SidebarContent({
                       : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
                   )}
                 >
-                  <item.icon className="size-4 shrink-0" aria-hidden="true" />
+                  <NavIcon item={item} />
                   {item.label}
                 </Link>
               </li>
@@ -188,13 +190,53 @@ function SidebarContent({
               : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
           )}
         >
-          <Settings className="size-4 shrink-0" aria-hidden="true" />
+          {/* The same treatment as the items above — a Settings click that showed
+           * nothing while every other item spun would read as a broken link. */}
+          <NavIcon item={{ icon: Settings, label: 'Settings' }} />
           Settings
         </Link>
       </div>
     </>
   )
 }
+
+/**
+ * A navigation item's icon, replaced by a spinner while that link is loading.
+ *
+ * WHY THE ICON AND NOT A SEPARATE INDICATOR. The item swaps one 16px glyph for
+ * another, so nothing moves — a spinner added beside the label would shift the
+ * text sideways at the exact moment the user is looking at it, which reads as a
+ * layout bug rather than as feedback.
+ *
+ * WHY IT EXISTS AT ALL, GIVEN `loading.tsx`. That fills the CONTENT area, which is
+ * the right place for the wait itself. This answers a different question, and
+ * answers it sooner: "did my click register?" A user whose click landed on the
+ * wrong row needs to know which item is actually loading, and the content skeleton
+ * cannot tell them.
+ *
+ * `useLinkStatus` MUST BE CALLED FROM A DESCENDANT OF THE `Link` IT REPORTS ON.
+ * That is why this is a component rather than a hook call in the list above — the
+ * hook reads the pending state of the nearest enclosing `Link`, so it has to be
+ * rendered inside one.
+ *
+ * NEUTRAL, LIKE EVERYTHING ELSE IN THE NAVIGATION. `DESIGN_SYSTEM.md` §4.6 reserves
+ * colour for severity; a loading state that introduced any would compete with the
+ * one thing on screen allowed to.
+ */
+function NavIcon({ item }: { item: { icon: LucideIcon; label: string } }) {
+  const { pending } = useLinkStatus()
+
+  if (pending) {
+    return (
+      <Loader2
+        className="motion-always size-4 shrink-0 animate-spin"
+        aria-hidden="true"
+      />
+    )
+  }
+  return <item.icon className="size-4 shrink-0" aria-hidden="true" />
+}
+
 
 function TopBar({ onOpenDrawer }: { onOpenDrawer: () => void }) {
   const { user, signOut } = useAuth()

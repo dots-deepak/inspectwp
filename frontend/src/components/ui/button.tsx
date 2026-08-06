@@ -63,11 +63,39 @@ export interface ButtonProps
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant, size, asChild, loading, children, disabled, ...props }, ref) => {
-    const Component = asChild ? Slot : 'button'
+    const classes = cn(buttonVariants({ variant, size }), className)
+
+    // ── asChild: the child element IS the button ──────────────────────
+    //
+    // TWO SEPARATE BRANCHES, NOT ONE `Component = asChild ? Slot : 'button'`, AND THE
+    // SHARED VERSION WAS A RUNTIME CRASH. Radix `Slot` merges its props onto exactly
+    // one element child, so it throws "Slot failed to slot onto its children" when it
+    // receives more than one — and the shared branch always passed two, because
+    // `{loading ? <Loader2/> : null}` counts as a child even when it renders `null`.
+    // `React.Children.count([null, <Link/>])` is 2.
+    //
+    // The first page that mounted an `asChild` button took the whole route down with
+    // it. Nothing caught it earlier because it is invisible to type checking: the
+    // arity rule is enforced by Slot at render time, not by its props type.
+    //
+    // `disabled` AND `loading` ARE ALSO DROPPED HERE, deliberately. The child is an
+    // anchor, and `disabled` is not a valid attribute on one — React would forward it
+    // to the DOM and warn. An anchor cannot be busy either: there is no in-flight
+    // request to report, because navigating is the browser's job. A caller that needs
+    // a disabled state needs a real button, and a link that should not be followed
+    // should not be rendered.
+    if (asChild) {
+      return (
+        <Slot ref={ref as React.Ref<HTMLElement>} className={classes} {...props}>
+          {children}
+        </Slot>
+      )
+    }
+
     return (
-      <Component
+      <button
         ref={ref}
-        className={cn(buttonVariants({ variant, size }), className)}
+        className={classes}
         disabled={disabled ?? loading}
         // A screen reader is told the control is busy, not merely disabled — a disabled
         // button with no explanation is indistinguishable from a broken one.
@@ -76,7 +104,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       >
         {loading ? <Loader2 className="motion-always animate-spin" aria-hidden="true" /> : null}
         {children}
-      </Component>
+      </button>
     )
   },
 )

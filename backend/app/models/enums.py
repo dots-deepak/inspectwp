@@ -395,6 +395,11 @@ class RevocationReason(StrEnum):
     REUSE_DETECTED = "reuse_detected"
     PASSWORD_RESET = "password_reset"
     SESSION_REVOKED = "session_revoked"
+    # `../04_API/users.md` §7.3. DISTINCT FROM `PASSWORD_RESET`: a change was made
+    # by someone holding the current password and a live session, a reset by
+    # someone holding an email inbox. When an account is later found compromised,
+    # which of the two happened is the first question the audit trail is asked.
+    PASSWORD_CHANGED = "password_changed"
     ACCOUNT_SUSPENDED = "account_suspended"
 
 

@@ -90,6 +90,7 @@ class RuleEngine:
         context: RuleContext,
         *,
         categories: Iterable[RuleCategory] | None = None,
+        enabled_rule_ids: frozenset[str] | None = None,
     ) -> ExecutionReport:
         """§18: "Runs every enabled rule."
 
@@ -98,7 +99,9 @@ class RuleEngine:
         not include DNS checks. Narrowing is the caller's decision; the engine
         does not know what a plan is.
         """
-        rules = self._registry.rules_for_scan(categories=categories)
+        rules = self._registry.rules_for_scan(
+            categories=categories, enabled_rule_ids=enabled_rule_ids
+        )
         logger.info(
             "full_scan_started",
             scan_id=str(context.scan_id),
@@ -137,6 +140,7 @@ class RuleEngine:
         *,
         rule_ids: Sequence[str] | None = None,
         categories: Iterable[RuleCategory] | None = None,
+        enabled_rule_ids: frozenset[str] | None = None,
     ) -> ExecutionReport:
         """Dispatch on whether specific rules were requested.
 
@@ -146,7 +150,9 @@ class RuleEngine:
         """
         if rule_ids:
             return await self.run_verification_scan(context, rule_ids)
-        return await self.run_full_scan(context, categories=categories)
+        return await self.run_full_scan(
+            context, categories=categories, enabled_rule_ids=enabled_rule_ids
+        )
 
     # ── Introspection ─────────────────────────────────────────────────
 

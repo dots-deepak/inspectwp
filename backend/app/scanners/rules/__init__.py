@@ -58,6 +58,9 @@ _PACKS: tuple[str, ...] = (
     "app.scanners.rules.disclosure",
     "app.scanners.rules.server",
     "app.scanners.rules.dns",
+    "app.scanners.rules.cookies",
+    "app.scanners.rules.wordpress",
+    "app.scanners.rules.ssl",
 )
 
 

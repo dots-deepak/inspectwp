@@ -11,6 +11,7 @@ one place, rather than being an emergent property of the sequence of
 """
 
 from app.middleware.logging import RequestLoggingMiddleware
+from app.middleware.rate_limit import RateLimitMiddleware
 from app.middleware.request_id import (
     REQUEST_ID_HEADER,
     RequestIDMiddleware,
@@ -20,6 +21,7 @@ from app.middleware.security_headers import SecurityHeadersMiddleware
 
 __all__ = [
     "REQUEST_ID_HEADER",
+    "RateLimitMiddleware",
     "RequestIDMiddleware",
     "RequestLoggingMiddleware",
     "SecurityHeadersMiddleware",

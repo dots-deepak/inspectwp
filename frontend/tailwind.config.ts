@@ -1,4 +1,12 @@
 import type { Config } from 'tailwindcss'
+// A STATIC IMPORT, NOT `require()`. This file is TypeScript with ESM semantics, so
+// `require` is not defined in it — the previous `plugins: [require('…')]` threw
+// `ReferenceError: require is not defined` when PostCSS loaded the config, which
+// surfaces as a page failing to compile rather than as a config error.
+//
+// The `require` form is what Tailwind's own JavaScript examples use, and it works
+// in a `.js` config. It does not survive the move to `.ts`.
+import animate from 'tailwindcss-animate'
 
 /**
  * Tailwind configuration — the token names from docs/05_FRONTEND/DESIGN_SYSTEM.md.
@@ -145,7 +153,7 @@ const config: Config = {
       },
     },
   },
-  plugins: [require('tailwindcss-animate')],
+  plugins: [animate],
 }
 
 export default config

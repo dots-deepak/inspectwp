@@ -542,7 +542,23 @@ class ScanService:
         if project is None:
             raise NotFoundError()
 
+        # §10.1 — "Disabling a rule takes effect on subsequent scans." THIS QUERY IS
+        # WHAT MAKES THAT SENTENCE TRUE. `list_executable()` returns the rules the
+        # catalog permits (`status = production AND is_enabled`), and the registry
+        # applies it as a veto: it can stop a rule the code says is runnable, never
+        # enable one the code does not have.
+        #
+        # Until this existed, `PATCH /admin/security-checks/{rule_id}` wrote to a
+        # column nothing read — an administrator disabling a rule got `200 OK`,
+        # watched the catalog change, and the rule kept firing on every scan.
+        from app.repositories.security_check import SecurityCheckRepository
+
+        executable = frozenset(
+            check.rule_id for check in await SecurityCheckRepository(self.session).list_executable()
+        )
+
         return ScanContext(
+            enabled_rule_ids=executable,
             scan_id=scan.id,
             scan_number=scan.scan_number,
             scan_type=scan.scan_type.value,

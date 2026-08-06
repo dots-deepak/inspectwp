@@ -312,6 +312,132 @@ CONFIG_FILES: tuple[KnownFile, ...] = (
     ),
 )
 
+# ── WordPress ─────────────────────────────────────────────────────────
+#
+# SEVEN PATHS, SPENT FROM THE TEN THIS MODULE RESERVED. The header of this file
+# set that reserve aside so "the next pack argues for its paths instead of
+# appending to a list". This is that argument.
+#
+# THEY ARE PROBED ONLY WHEN THE HOMEPAGE SAYS WORDPRESS, which is why they are
+# NOT in `ALL_KNOWN_FILES`. `modules/evidence.py` fingerprints the homepage first
+# and extends the probe set only on a match. Requesting `/wp-json/wp/v2/users`
+# against a Django site spends someone else's bandwidth to learn nothing, and
+# doing it on every scan would burn the whole reserve on the majority of targets
+# that are not WordPress.
+#
+# PATHS DELIBERATELY EXCLUDED, recorded so the decision is visible:
+#   `/wp-admin/`      — a login page is not a finding, and fetching it adds a
+#                       failed-login-adjacent request to someone's logs.
+#   `/wp-login.php`   — same, and its absence proves nothing since it is commonly
+#                       renamed by hardening plugins.
+#   `/wp-content/plugins/<name>/` — enumerating plugin directories is guessing
+#                       names, which is brute force and excluded by ADR-006.
+#   `/wp-config.php`  — always returns empty (PHP executes it). A request that
+#                       cannot produce evidence is a request not worth making.
+
+
+def _is_wp_readme(body: str, content_type: str | None) -> bool:
+    """WordPress ships a `readme.html` whose title names the product.
+
+    Checked by CONTENT, not by status code. A soft-404 that returns the homepage
+    is HTML with a 200, and every WordPress theme's homepage would otherwise
+    confirm this path.
+    """
+    lowered = body.lower()
+    return "wordpress" in lowered and ("<title>" in lowered or "semantic personal publishing" in lowered)
+
+
+def _is_wp_license(body: str, content_type: str | None) -> bool:
+    """The GPL text WordPress ships as `license.txt`."""
+    lowered = body.lower()
+    return "gnu general public license" in lowered and "wordpress" in lowered
+
+
+def _is_xmlrpc(body: str, content_type: str | None) -> bool:
+    """`xmlrpc.php` answers a GET with a fixed one-line refusal.
+
+    That exact string is the confirmation: it proves the endpoint is present AND
+    executing, which a 200 alone does not — a soft-404 page also returns 200.
+    """
+    return "XML-RPC server accepts POST requests only" in body
+
+
+def _is_rest_user_list(body: str, content_type: str | None) -> bool:
+    """A JSON array whose objects carry `slug` — the username.
+
+    Confirmed on the FIELD, not on the status. The endpoint returns `[]` for a
+    site with no public authors, which is not a finding; an array containing
+    `"slug"` is the disclosure.
+    """
+    stripped = body.lstrip()
+    return stripped.startswith("[") and '"slug"' in body and '"id"' in body
+
+
+def _is_debug_log(body: str, content_type: str | None) -> bool:
+    """A PHP error log. Confirmed by the stamp format PHP writes.
+
+    Deliberately narrow: an empty or rotated log is not evidence, and matching on
+    the path alone would report every soft-404.
+    """
+    return "PHP " in body and ("Notice:" in body or "Warning:" in body or "Fatal error:" in body or ("[" in body and "UTC]" in body))
+
+
+def _is_install_page(body: str, content_type: str | None) -> bool:
+    """`install.php` or `setup-config.php` still reachable.
+
+    The phrase differs by state — a finished install says so, an unfinished one
+    offers the form — so both are matched. Either is a finding: the first leaks
+    the version, the second is a site anyone can claim.
+    """
+    lowered = body.lower()
+    return "wordpress" in lowered and (
+        "already installed" in lowered
+        or "installation" in lowered
+        or "setup configuration file" in lowered
+        or "database connection" in lowered
+    )
+
+
+#: WordPress-specific paths — WP-003, WP-004, WP-006 to WP-010.
+WORDPRESS_FILES: tuple[KnownFile, ...] = (
+    KnownFile(
+        "/wp-content/debug.log",
+        _is_debug_log,
+        "WP_DEBUG_LOG writes here. Logs routinely contain paths, queries and credentials.",
+    ),
+    KnownFile(
+        "/wp-config.php.save",
+        _is_php_source,
+        "The editor-suffix sibling of `.bak`, which is already probed. Same DB credentials.",
+    ),
+    KnownFile(
+        "/wp-admin/install.php",
+        _is_install_page,
+        "An unfinished install is a site anyone can claim; a finished one leaks the version.",
+    ),
+    KnownFile(
+        "/xmlrpc.php",
+        _is_xmlrpc,
+        "Amplifies credential attacks via system.multicall and enables pingback abuse.",
+    ),
+    KnownFile(
+        "/wp-json/wp/v2/users",
+        _is_rest_user_list,
+        "Returns real usernames, which turns password guessing from two unknowns into one.",
+    ),
+    KnownFile(
+        "/readme.html",
+        _is_wp_readme,
+        "Names the WordPress version to anyone, with no authentication.",
+    ),
+    KnownFile(
+        "/license.txt",
+        _is_wp_license,
+        "Confirms WordPress and, by its presence, that core files were never cleaned up.",
+    ),
+)
+
+
 #: Everything the file collector probes, in the order it probes them.
 #:
 #: ORDERED BY IMPACT, and that ordering is what makes budget exhaustion safe:
@@ -341,6 +467,7 @@ __all__ = [
     "ENV_FILES",
     "GIT_FILES",
     "PACKAGE_FILES",
+    "WORDPRESS_FILES",
     "KnownFile",
     "paths_of",
 ]

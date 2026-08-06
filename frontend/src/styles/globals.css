@@ -89,3 +89,23 @@
     max-width: 72ch;
   }
 }
+
+/**
+ * `<details>` is used as the accordion primitive on the findings page.
+ *
+ * THE NATIVE MARKER IS REMOVED because the component draws its own chevron, and
+ * two disclosure indicators on one row read as a rendering fault. Safari needs
+ * the `-webkit-` pseudo-element specifically; `list-style: none` alone leaves the
+ * triangle in place there.
+ *
+ * The element itself is kept — rather than a div with state — because it brings
+ * keyboard operation, `aria-expanded`, and find-in-page expansion for free, and a
+ * browser that never runs the JavaScript can still open it.
+ */
+details > summary {
+  list-style: none;
+}
+
+details > summary::-webkit-details-marker {
+  display: none;
+}

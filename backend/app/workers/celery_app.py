@@ -75,6 +75,11 @@ celery_app.conf.update(
         "app.workers.tasks.scan.*": {"queue": "scans"},
         "app.workers.tasks.verification.*": {"queue": "scans"},
         "app.workers.tasks.report.*": {"queue": "reports"},
+        # A DEDICATED QUEUE, not `default`. An SMTP handshake blocks for seconds
+        # against a sick provider, and a mail backlog on `default` would delay
+        # maintenance tasks behind it. It also makes queue depth for "is mail
+        # flowing" answerable on its own.
+        "app.workers.tasks.email.*": {"queue": "emails"},
         "app.workers.tasks.ai.*": {"queue": "default"},
         "app.workers.tasks.maintenance.*": {"queue": "default"},
     },
@@ -97,7 +102,16 @@ celery_app.conf.update(
 #
 # CELERY.md §4.3 applies the same reasoning to routing — an unrouted task is a
 # configuration error, not a default.
-celery_app.conf.imports = ("app.workers.tasks.scan",)
+# EVERY TASK MODULE MUST BE LISTED HERE. `app.workers.tasks.email` was added with
+# the mailer and not added to this tuple, so the worker started cleanly, refused
+# every queued message with "Received unregistered task of type
+# app.workers.tasks.email.send", and the mail sat in Redis. That is exactly the
+# silent failure the explicit-import argument above is meant to prevent — the
+# argument only holds if the list is kept complete, which a test now enforces.
+celery_app.conf.imports = (
+    "app.workers.tasks.scan",
+    "app.workers.tasks.email",
+)
 
 
 @worker_process_init.connect

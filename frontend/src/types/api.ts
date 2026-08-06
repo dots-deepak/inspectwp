@@ -97,13 +97,43 @@ export interface VerificationState {
   verification_token: string | null
   expires_at: string | null
   verified_at: string | null
-  /** What the user must place on the site, and where. */
+  /**
+   * What the user must place on the site, and where — `websites.md` §8.3/§8.4.
+   *
+   * THESE KEY NAMES COME FROM THE API AND WERE PREVIOUSLY GUESSED. The first
+   * version invented `meta_tag` and `dns_record`; the API sends `snippet`. The
+   * page therefore fell through to its own fallback and displayed a bare token
+   * under the heading "Add this meta tag" — which is not a meta tag and is not
+   * something a user can act on.
+   *
+   * §8.3 is explicit that the guidance belongs here rather than in a client:
+   * "Returning instructions from the API rather than hardcoding them in the
+   * frontend means the WordPress plugin, the CLI, and the web application all
+   * present identical guidance, and a change to the verification mechanism does
+   * not require a frontend release."
+   */
   instructions?: {
-    meta_tag?: string
+    method?: string
+    /** One line describing what to do. */
+    summary?: string
+    /** The complete `<meta …>` tag, for the meta-tag method. */
+    snippet?: string
+    /** Where the file goes, and what it contains — the file method. */
     file_path?: string
     file_content?: string
-    dns_record?: string
+    /** The URL the checker will request. */
+    check_url?: string
+    /** Caveats worth reading before running the check — caching, in particular. */
+    notes?: string[]
   }
+  /**
+   * The methods this deployment supports.
+   *
+   * READ, NOT ASSUMED. Phase 1 supports the meta tag and the file; the page used
+   * to offer DNS as well, which the API rejects — a user picking it got an error
+   * for choosing something the interface presented as available.
+   */
+  available_methods?: string[]
 }
 
 /* ── Scans ─────────────────────────────────────────────────────────── */
@@ -463,13 +493,229 @@ export interface ComparisonScanSummary {
 
 /* ── Profile ───────────────────────────────────────────────────────── */
 
+/**
+ * `GET /profile` — docs/04_API/profile.md §5.2.
+ *
+ * SIX GROUPS, EVERY FIELD REQUIRED. §269: "Every group and every field is always
+ * present, populated with the stored value or its default. A client can rely on a
+ * stable shape and never has to test for the existence of a preference — which is
+ * what allows the frontend to bind directly to the response."
+ *
+ * So nothing here is optional. An earlier version of this type was flat and made
+ * every field `?`, which quietly turned the server's guarantee into a client-side
+ * `if` at every use — and would have compiled just as happily against a response
+ * missing half its groups.
+ */
 export interface Profile {
-  theme?: string
-  table_density?: 'compact' | 'comfortable' | 'spacious'
-  high_contrast?: boolean
-  reduced_motion?: boolean
-  font_scale?: number
-  timezone?: string | null
-  date_format?: string | null
-  [key: string]: unknown
+  profile_id: string
+  user_id: string
+  identity: {
+    display_name: string | null
+    first_name: string | null
+    last_name: string | null
+    avatar_url: string | null
+    job_title: string | null
+    company_name: string | null
+  }
+  localization: {
+    timezone: string
+    language: 'en'
+    date_format: 'dd/MM/yyyy' | 'MM/dd/yyyy' | 'yyyy-MM-dd'
+    time_format: '12h' | '24h'
+    first_day_of_week: 'monday' | 'sunday'
+  }
+  dashboard: {
+    default_dashboard: 'overview' | 'projects' | 'websites' | 'findings'
+    default_project_id: string | null
+    default_website_id: string | null
+    preferred_scan_view: 'grouped_by_severity' | 'grouped_by_category' | 'chronological'
+    default_report_format: 'pdf' | 'html' | 'json'
+    default_report_type: 'technical' | 'executive'
+  }
+  notifications: {
+    email_enabled: boolean
+    scan_completion: boolean
+    scan_failure: boolean
+    critical_findings: boolean
+    security_alerts: boolean
+    weekly_summary: boolean
+    monthly_summary: boolean
+    product_updates: boolean
+  }
+  appearance: {
+    theme: 'system' | 'light' | 'dark'
+    accent_color: 'neutral' | 'blue' | 'violet' | 'emerald' | 'amber'
+    table_density: 'compact' | 'comfortable' | 'spacious'
+    sidebar_collapsed: boolean
+  }
+  accessibility: {
+    high_contrast: boolean
+    reduced_motion: boolean
+    /** §201 — 0.875 to 1.5 in steps of 0.125. A ratio, not a percentage. */
+    font_scale: number
+  }
+  created_at: string
+  updated_at: string
+}
+
+/**
+ * A `PATCH /profile` body — §6.2's field-level merge.
+ *
+ * DEEP-PARTIAL, AND THE NESTING MATTERS. An omitted group changes nothing and an
+ * omitted field within a supplied group changes nothing, so every level has to be
+ * optional. Sending a whole group with one field filled in would clear the rest.
+ */
+export type ProfilePatch = {
+  [G in keyof Pick<
+    Profile,
+    'identity' | 'localization' | 'dashboard' | 'notifications' | 'appearance' | 'accessibility'
+  >]?: Partial<Profile[G]>
+}
+
+/** §7.1. Omit `groups` to reset every group except `identity` (§423). */
+export interface ProfileResetRequest {
+  groups?: Array<
+    'localization' | 'dashboard' | 'notifications' | 'appearance' | 'accessibility'
+  >
+}
+
+/* ── Catalog and Knowledge Base — docs/04_API/knowledge_base.md ────── */
+
+/**
+ * `GET /security-checks` — §5.1's 22 fields.
+ *
+ * `enabled` AND `status` ARE DIFFERENT QUESTIONS. `status` is where the rule is in its own
+ * lifecycle (`draft` → `testing` → `production` → `deprecated`); `enabled` is whether it runs.
+ * A production rule can be switched off, so the interface must read `enabled` when it wants to
+ * say "this check runs" and `status` when it wants to say "this check is finished".
+ */
+export interface SecurityCheck {
+  rule_id: string
+  slug: string
+  rule_name: string
+  rule_version: string
+  category: string
+  scanner_module: string
+  severity: string
+  confidence_strategy: string
+  status: string
+  enabled: boolean
+  cvss_base_score: number | null
+  cvss_vector: string | null
+  owasp_category: string | null
+  cwe_id: string | null
+  cwe_name: string | null
+  knowledge_base_id: string | null
+  supports_verification: boolean
+  evidence_type: string | null
+  documentation_url: string | null
+  introduced_in_version: string | null
+  deprecated_in_version: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** `GET /security-checks/categories` — §6.5. Counted from the catalog, never written down. */
+export interface CategorySummary {
+  category: string
+  display_name: string
+  description: string
+  scanner_module: string
+  rule_count: number
+  enabled_rule_count: number
+  severity_breakdown: {
+    critical: number
+    high: number
+    medium: number
+    low: number
+    info: number
+  }
+}
+
+/** A row of `GET /knowledge-base` — metadata only, no remediation. */
+export interface ArticleSummary {
+  knowledge_base_id: string
+  rule_id: string
+  version: string
+  slug: string
+  status: string
+  title: string
+  short_description: string | null
+  severity: string
+  category: string
+  owasp_category: string | null
+  cwe_id: string | null
+  is_current_version: boolean
+  published_at: string | null
+  updated_at: string
+}
+
+export interface Reference {
+  title: string
+  url: string
+  source: string
+}
+
+export interface HostingGuide {
+  environment: string
+  instructions: string
+  example: string | null
+}
+
+/**
+ * §7.3's remediation object.
+ *
+ * `steps` MAY BE EMPTY AND THAT IS NOT AN ERROR. The API parses an authored numbered list and
+ * publishes prose whole — 19 of 58 articles are lists, the rest are prose. So a renderer must
+ * show `summary` always and `steps` only when there are some, rather than treating an empty
+ * list as missing content.
+ */
+export interface Remediation {
+  summary: string
+  estimated_fix_time: string | null
+  difficulty: string | null
+  required_skills: string[]
+  steps: string[]
+  best_practice: string | null
+  hosting_guides: HostingGuide[]
+  common_mistakes: string[]
+}
+
+/** `GET /knowledge-base/{kb_id}` — §7.1. */
+export interface Article extends Omit<ArticleSummary, 'category'> {
+  summary: string
+  technical_explanation: string
+  detection_logic_summary: string | null
+  common_causes: string[]
+  business_impact: string | null
+  technical_impact: string | null
+  user_impact: string | null
+  compliance_impact: string | null
+  cvss_score: number | null
+  cvss_vector: string | null
+  compliance_mappings: string[]
+  remediation: Remediation
+  verification: { summary: string; steps: string[] }
+  references: Reference[]
+  related_checks: string[]
+  tags: string[]
+  current_version: string
+  deprecated_at: string | null
+  created_at: string
+}
+
+export interface VersionSummary {
+  version: string
+  status: string
+  change_type: string | null
+  change_summary: string | null
+  published_at: string | null
+  is_current_version: boolean
+}
+
+export interface VersionCollection {
+  knowledge_base_id: string
+  rule_id: string
+  current_version: string | null
+  data: VersionSummary[]
 }
